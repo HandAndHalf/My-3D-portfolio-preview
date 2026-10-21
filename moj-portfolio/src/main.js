@@ -7,7 +7,7 @@ const projects = [
   { file: 'First few.glb',  title: 'My first low-poly models',  desc: 'These are my first models done from an Udemy course' },
   { file: 'FlameFinal.glb',  title: 'Real dungeon',  desc: 'After getting confident with the basics I jumped straight into creating a full dungeon scene with a sort of Excalibur in the middle' },
   { file: 'Dino.glb',  title: 'Low poly dinosaur and simple scene',  desc: 'My first 3D scene with a low-poly dinosaur using a reference' },
-  { file: 'HP_Coffe_Grinder_WIP.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.' },
+  { file: 'HP_Coffe_Grinder_WIP.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.', scale: 0.6, offsetX: 6 },
 ];
 const SPACING = 9;      // odstęp między modelami
 const MODEL_SIZE = 12; // każdy model skalujemy do tego rozmiaru
@@ -17,7 +17,7 @@ const MODEL_SIZE = 12; // każdy model skalujemy do tego rozmiaru
 const scene = new THREE.Scene();
 // Niebo: gradient od granatowego horyzontu do prawie czarnego zenitu
 const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(400, 32, 16),
+  new THREE.SphereGeometry(900, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -50,9 +50,10 @@ for (let i = 0; i < 1500; i++) {
 }
 const starGeo = new THREE.BufferGeometry();
 starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
   color: 0xffffff, size: 1.2, sizeAttenuation: false, fog: false,
-})));
+}));
+scene.add(stars);
 
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1000);
 
@@ -67,8 +68,100 @@ const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(5, 10, 7);
 scene.add(sun);
 
-// Podłoga
-scene.add(new THREE.GridHelper(100, 100, 0x444455, 0x2a2a35));
+// Podłoga (czarna płyta z cienkimi białymi liniami) i woda dookoła
+const FLOOR_WIDTH = 100;
+const FLOOR_DEPTH = 60;
+const CELL = 1; // 1 pole = 1 jednostka (łatwa weryfikacja skali)
+
+// Czarne podłoże
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(FLOOR_WIDTH, FLOOR_DEPTH),
+  new THREE.MeshBasicMaterial({ color: 0x1c1c20 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.02;
+scene.add(floor);
+
+// Cienkie białe linie siatki (co CELL), osie głównych linii co 5 trochę jaśniejsze
+const gridPts = [];
+const gridCols = [];
+const lineDim = new THREE.Color(0x4a4a52);
+const lineMain = new THREE.Color(0x9a9aa5);
+
+function addLine(x1, z1, x2, z2, c) {
+  gridPts.push(x1, 0, z1, x2, 0, z2);
+  gridCols.push(c.r, c.g, c.b, c.r, c.g, c.b);
+}
+for (let x = -FLOOR_WIDTH / 2; x <= FLOOR_WIDTH / 2 + 0.001; x += CELL) {
+  addLine(x, -FLOOR_DEPTH / 2, x, FLOOR_DEPTH / 2, Math.round(x) % 5 === 0 ? lineMain : lineDim);
+}
+for (let z = -FLOOR_DEPTH / 2; z <= FLOOR_DEPTH / 2 + 0.001; z += CELL) {
+  addLine(-FLOOR_WIDTH / 2, z, FLOOR_WIDTH / 2, z, Math.round(z) % 5 === 0 ? lineMain : lineDim);
+}
+const gridGeo = new THREE.BufferGeometry();
+gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+gridGeo.setAttribute('color', new THREE.Float32BufferAttribute(gridCols, 3));
+scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.35,
+  depthWrite: false,
+})));
+
+// Woda
+const WATER_LEVEL = -0.5;
+const WATER_SIZE = 1200;
+const WATER_SEGMENTS = 130; // mniej = większe fasety
+
+scene.fog = new THREE.Fog(0x050a18, 120, 400);
+
+const waterGeo = new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, WATER_SEGMENTS, WATER_SEGMENTS);
+waterGeo.setAttribute('color',
+  new THREE.Float32BufferAttribute(new Float32Array(waterGeo.attributes.position.count * 3), 3));
+
+const water = new THREE.Mesh(
+  waterGeo,
+  new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.4,
+    metalness: 0.1,
+    flatShading: true,
+  })
+);
+water.rotation.x = -Math.PI / 2;
+water.position.y = WATER_LEVEL;
+scene.add(water);
+
+const waterPos = waterGeo.attributes.position;
+const waterCol = waterGeo.attributes.color;
+const deepColor = new THREE.Color(0x030d1f);  // doliny: prawie czarny granat
+const crestColor = new THREE.Color(0x14407a); // grzbiety: ciemny niebieski
+const tmpColor = new THREE.Color();
+
+function animateWater(t) {
+  for (let i = 0; i < waterPos.count; i++) {
+    const x = waterPos.getX(i);
+    const y = waterPos.getY(i);
+
+    const dx = Math.max(Math.abs(x) - FLOOR_WIDTH / 2, 0);
+    const dy = Math.max(Math.abs(y) - FLOOR_DEPTH / 2, 0);
+    const edge = Math.hypot(dx, dy);
+    const amp = Math.min(edge / 6, 1);
+
+    const h =
+      (Math.sin(x * 0.18 + t * 0.9) * 0.6 +
+       Math.cos(y * 0.15 + t * 0.7) * 0.5 +
+       Math.sin((x + y) * 0.3 + t * 1.4) * 0.25) * amp;
+    waterPos.setZ(i, h);
+
+    const k = THREE.MathUtils.clamp((h + 1) / 2, 0, 1);
+    tmpColor.copy(deepColor).lerp(crestColor, k);
+    waterCol.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
+  }
+  waterPos.needsUpdate = true;
+  waterCol.needsUpdate = true;
+  waterGeo.computeVertexNormals();
+}
 
 // Sterowanie
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -117,7 +210,7 @@ projects.forEach((p, i) => {
       // Przeskaluj i wyśrodkuj, żeby każdy model był podobnej wielkości
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
-      model.scale.setScalar(MODEL_SIZE / Math.max(size.x, size.y, size.z));
+      model.scale.setScalar((MODEL_SIZE * (p.scale ?? 1)) / Math.max(size.x, size.y, size.z));
       box.setFromObject(model);
       const center = box.getCenter(new THREE.Vector3());
       model.position.x -= center.x;
@@ -126,7 +219,7 @@ projects.forEach((p, i) => {
 
       const group = new THREE.Group();
       group.add(model);
-      group.position.x = (i - (projects.length - 1) / 2) * SPACING;
+      group.position.x = (i - (projects.length - 1) / 2) * SPACING + (p.offsetX ?? 0);
       group.userData = { project: p, index: i };
       scene.add(group);
       groups[i] = group;
@@ -199,7 +292,15 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+let lastTime = performance.now() / 1000;
 renderer.setAnimationLoop(() => {
+  const now = performance.now() / 1000;
+  const dt = now - lastTime;
+  lastTime = now;
+
+  animateWater(now);
+  stars.rotation.y += dt * 0.01;
+
   if (flying) {
     camera.position.lerp(goalPos, 0.06);
     controls.target.lerp(goalTarget, 0.06);
@@ -214,7 +315,7 @@ const MUSIC_CREDIT = 'Muzyka: Paul Anthony Romeo';
 
 const audio = new Audio('/music/WaterTheme.mp3');
 audio.loop = true;
-audio.volume = 0.4;
+audio.volume = 0.3;
 
 const musicBox = document.createElement('div');
 musicBox.style.cssText = `position:fixed; right:16px; bottom:16px; text-align:right;
