@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-// ====== TU WPISUJESZ SWOJE PROJEKTY ======
+// ====== TUTAJ WPISUJE SWOJE PROJEKTY ======
 const projects = [
-  { file: 'Dino.glb',  title: 'LowPoly Dino',  desc: 'Model low-poly, zrobiony w 2 dni.' },
-  { file: 'Flame.glb',  title: 'Pierwszy Dungeon',  desc: 'Pierwszy konkretny level!' },
+  { file: 'First few.glb',  title: 'My first low-poly models',  desc: 'These are my first models done from an Udemy course' },
+  { file: 'FlameFinal.glb',  title: 'Real dungeon',  desc: 'After getting confident with the basics I jumped straight into creating a full dungeon scene with a sort of Excalibur in the middle' },
+  { file: 'Dino.glb',  title: 'Low poly dinosaur and simple scene',  desc: 'My first 3D scene with a low-poly dinosaur using a reference' },
+  { file: 'HP_Coffe_Grinder_WIP.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.' },
 ];
 const SPACING = 9;      // odstęp między modelami
-const MODEL_SIZE = 6; // każdy model skalujemy do tego rozmiaru
+const MODEL_SIZE = 12; // każdy model skalujemy do tego rozmiaru
 // =========================================
 
 // Scena, kamera, renderer
@@ -208,9 +210,9 @@ renderer.setAnimationLoop(() => {
 });
 
 // ---------- Muzyka ----------
-const MUSIC_CREDIT = 'Muzyka: Acepe';
+const MUSIC_CREDIT = 'Muzyka: Paul Anthony Romeo';
 
-const audio = new Audio('/music/Fight.mp3');
+const audio = new Audio('/music/WaterTheme.mp3');
 audio.loop = true;
 audio.volume = 0.4;
 
@@ -218,18 +220,28 @@ const musicBox = document.createElement('div');
 musicBox.style.cssText = `position:fixed; right:16px; bottom:16px; text-align:right;
   font:12px system-ui,sans-serif; color:#aaa;`;
 musicBox.innerHTML = `
-  <button id="music-btn" style="padding:8px 14px;border:0;border-radius:8px;
-    background:rgba(255,255,255,.15);color:#fff;cursor:pointer;font:14px system-ui">▶ Włącz muzykę</button>
+  <div style="display:flex; align-items:center; gap:10px; justify-content:flex-end">
+    <button id="music-btn" style="padding:8px 14px;border:0;border-radius:8px;
+      background:rgba(255,255,255,.15);color:#fff;cursor:pointer;font:14px system-ui">▶ Turn on music</button>
+    <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.4"
+      style="width:90px; accent-color:#fff; cursor:pointer" aria-label="Głośność">
+  </div>
   <div style="margin-top:6px">${MUSIC_CREDIT}</div>`;
 document.body.appendChild(musicBox);
 
 const musicBtn = document.getElementById('music-btn');
+const volSlider = document.getElementById('vol-slider');
+
 musicBtn.addEventListener('click', () => {
   if (audio.paused) {
     audio.play();
-    musicBtn.textContent = '⏸ Wyłącz muzykę';
+    musicBtn.textContent = '⏸ Turn off music';
   } else {
     audio.pause();
-    musicBtn.textContent = '▶ Włącz muzykę';
+    musicBtn.textContent = '▶ Turn on music';
   }
+});
+
+volSlider.addEventListener('input', () => {
+  audio.volume = parseFloat(volSlider.value);
 });
