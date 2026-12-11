@@ -6,11 +6,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 const projects = [
   { file: 'First few.glb',  title: 'My first low-poly models',  desc: 'These are my first models done from an Udemy course' },
   { file: 'FlameFinal.glb',  title: 'Real dungeon',  desc: 'After getting confident with the basics I jumped straight into creating a full dungeon scene with a sort of Excalibur in the middle' },
-  { file: 'Dino.glb',  title: 'Low poly dinosaur and simple scene',  desc: 'My first 3D scene with a low-poly dinosaur using a reference' },
+  { file: 'NewDino.glb',  title: 'Low poly dinosaur and simple scene',  desc: 'My first 3D scene with a low-poly dinosaur using a reference' },
   { file: 'HP_Coffe_Grinder_WIP.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.', scale: 0.6, offsetX: 6 },
+  { file: 'Plejnglb.glb', title: 'Spitfire plane model', desc: "Using real picture as a texture reference for this low poly Spitfire.", scale: 0.5, offsetX: 6 },
+  { file: 'Miecz.glb', title: 'Excalibur', desc: 'Ready to have me by your side?', offsetZ: -15, offsetX: -25, scale: 0.6 },
 ];
-const SPACING = 9;      // odstęp między modelami
-const MODEL_SIZE = 12; // każdy model skalujemy do tego rozmiaru
+const SPACING = 10;      // odstęp między modelami
+const MODEL_SIZE = 14; // każdy model skalujemy do tego rozmiaru
 // =========================================
 
 // Scena, kamera, renderer
@@ -177,16 +179,25 @@ panel.style.cssText = `
 document.body.appendChild(panel);
 
 const hint = document.createElement('div');
-hint.textContent = 'Kliknij model · ← → przełączanie · Esc powrót';
-hint.style.cssText = `position:fixed; top:16px; width:100%; text-align:center;
-  color:#aaa; font:14px system-ui,sans-serif; pointer-events:none;`;
+hint.innerHTML = `Click the model to zoom and preview it. Esc to leave the preview<br><br>
+                  Shift and left click allows to move the camera freely`;
+hint.style.cssText = `position:fixed; top:16px; left:16px; text-align:left;
+  color:#ddd; font:15px/1.4 system-ui,sans-serif; pointer-events:none;`;
 document.body.appendChild(hint);
 
 const loadingEl = document.createElement('div');
 loadingEl.style.cssText = `position:fixed; inset:0; display:grid; place-items:center;
   background:#111; color:#fff; font:20px system-ui,sans-serif; transition:opacity .5s;`;
-loadingEl.textContent = 'Ładowanie…';
+loadingEl.textContent = 'Loading…';
 document.body.appendChild(loadingEl);
+
+const welcomeBox = document.createElement('div');
+welcomeBox.innerHTML = `I'm glad you entered my small page! These are only few of my models
+  (and frankly I don't know JavaScript enough to make it look prettier) but I hope you enjoy`;
+welcomeBox.style.cssText = `position:fixed; top:16px; right:16px; max-width:280px;
+  padding:14px 18px; background:rgba(20,20,28,.75); color:#ddd;
+  font:14px/1.5 system-ui,sans-serif; border-radius:10px;`;
+document.body.appendChild(welcomeBox);
 
 // ---------- Ładowanie modeli ----------
 const manager = new THREE.LoadingManager();
@@ -220,6 +231,7 @@ projects.forEach((p, i) => {
       const group = new THREE.Group();
       group.add(model);
       group.position.x = (i - (projects.length - 1) / 2) * SPACING + (p.offsetX ?? 0);
+      group.position.z = p.offsetZ ?? 0;
       group.userData = { project: p, index: i };
       scene.add(group);
       groups[i] = group;
@@ -229,6 +241,80 @@ projects.forEach((p, i) => {
   );
 });
 
+// ---------- Latający samolot (dekoracyjny, krąży nad wyspą) ----------
+const PLANE_FILE = 'Plejnglb.glb';
+const PLANE_SCALE = 8;      // rozmiar latającego samolotu
+const ORBIT_RADIUS = 30;    // promień okrążania
+const ORBIT_HEIGHT = 12;    // wysokość lotu
+const ORBIT_SPEED = 0.20;   // szybkość okrążania
+
+const planeGroup = new THREE.Group();
+let currentBank = 0;
+let propellerPivot = null;
+
+new GLTFLoader(manager).load(`/models/${PLANE_FILE}`, (gltf) => {
+  const model = gltf.scene;
+
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.scale.setScalar(PLANE_SCALE / Math.max(size.x, size.y, size.z));
+  box.setFromObject(model);
+  model.position.sub(box.getCenter(new THREE.Vector3()));
+
+  planeGroup.add(model);
+  scene.add(planeGroup);
+});
+
+function updatePlane(t) {
+  if (!planeGroup.children.length) return;
+
+  const angle = t * ORBIT_SPEED;
+  planeGroup.position.set(
+    Math.cos(angle) * ORBIT_RADIUS,
+    ORBIT_HEIGHT,
+    Math.sin(angle) * ORBIT_RADIUS
+  );
+
+  const ahead = angle + 0.01;
+  planeGroup.lookAt(
+    Math.cos(ahead) * ORBIT_RADIUS,
+    ORBIT_HEIGHT,
+    Math.sin(ahead) * ORBIT_RADIUS
+  );
+  const targetBank = 0.7 * Math.sin(t * 0.9); // przechylanie skrzydeł w górę/dół
+  currentBank += (targetBank - currentBank) * 0.02;
+  planeGroup.quaternion.multiply(
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), currentBank)
+  );
+  if (propellerPivot) propellerPivot.rotation.x += 0.6;
+}
+// ---------- Odległy napis w tle ----------
+const nameCanvas = document.createElement('canvas');
+nameCanvas.width = 2048;
+nameCanvas.height = 512;
+const nctx = nameCanvas.getContext('2d');
+nctx.textAlign = 'center';
+nctx.textBaseline = 'middle';
+nctx.fillStyle = 'rgba(175, 175, 192, 0.87)';
+
+const nameText = 'Szymon Półtorak - your new Excalibur for your team';
+let fontSize = 140;
+do {
+  fontSize -= 4;
+  nctx.font = `bold ${fontSize}px system-ui, sans-serif`;
+} while (nctx.measureText(nameText).width > nameCanvas.width * .92 && fontSize > 20);
+
+nctx.fillText(nameText, nameCanvas.width / 2, nameCanvas.height / 2);
+
+const nameTexture = new THREE.CanvasTexture(nameCanvas);
+const namePlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(260, 65),
+  new THREE.MeshBasicMaterial({ map: nameTexture, transparent: true, depthWrite: false })
+);
+namePlane.position.set(0, 40, -180); // daleko za wodą, wysoko
+
+scene.add(namePlane);
+
 // ---------- Płynny przelot kamery ----------
 const goalPos = new THREE.Vector3();
 const goalTarget = new THREE.Vector3();
@@ -237,9 +323,9 @@ let current = -1;
 
 function showOverview() {
   current = -1;
-  const width = Math.max(projects.length * SPACING, 16);
-  goalPos.set(0, width * 0.3, width * 0.55);
-  goalTarget.set(0, MODEL_SIZE * 0.4, 0);
+  const width = Math.max(projects.length * SPACING, 20);
+  goalPos.set(0, width * 0.3, width * 0.9);
+  goalTarget.set(0, MODEL_SIZE * 0.8, 0);
   flying = true;
   panel.style.opacity = 0;
 }
@@ -248,15 +334,15 @@ function focusOn(i) {
   const g = groups[i];
   if (!g) return;
   current = i;
-  goalTarget.set(g.position.x, MODEL_SIZE * 0.5, 0);
-  goalPos.set(g.position.x + MODEL_SIZE * 0.6, MODEL_SIZE * 0.9, MODEL_SIZE * 2.2);
+  goalTarget.set(g.position.x, MODEL_SIZE * 0.35, 0);
+  goalPos.set(g.position.x + MODEL_SIZE * 0.35, MODEL_SIZE * 0.5, MODEL_SIZE * 1.1);
   flying = true;
   panel.innerHTML = `<h2 style="margin:0 0 6px">${g.userData.project.title}</h2>
                      <p style="margin:0;color:#ccc">${g.userData.project.desc}</p>`;
   panel.style.opacity = 1;
 }
 
-controls.addEventListener('start', () => { flying = false; }); // użytkownik przejmuje kamerę
+controls.addEventListener('start', () => { flying = false; });
 
 showOverview();
 camera.position.copy(goalPos).add(new THREE.Vector3(0, 6, 10)); // wlot na starcie
@@ -271,13 +357,12 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // to było przeciąganie
   pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects(groups.filter(Boolean), true);
-  if (!hits.length) return;
-  let obj = hits[0].object;
-  while (obj && obj.userData.index === undefined) obj = obj.parent;
-  if (obj) focusOn(obj.userData.index);
+const hits = raycaster.intersectObjects(groups.filter(Boolean), true);
+if (!hits.length) return;
+let obj = hits[0].object;
+while (obj && obj.userData.index === undefined) obj = obj.parent;
+if (obj) focusOn(obj.userData.index);
 });
-
 // ---------- Klawiatura ----------
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') showOverview();
@@ -299,6 +384,7 @@ renderer.setAnimationLoop(() => {
   lastTime = now;
 
   animateWater(now);
+  updatePlane(now);
   stars.rotation.y += dt * 0.01;
 
   if (flying) {
@@ -311,11 +397,11 @@ renderer.setAnimationLoop(() => {
 });
 
 // ---------- Muzyka ----------
-const MUSIC_CREDIT = 'Muzyka: Paul Anthony Romeo';
+const MUSIC_CREDIT = 'Music: Paul Anthony Romeo';
 
 const audio = new Audio('/music/WaterTheme.mp3');
 audio.loop = true;
-audio.volume = 0.3;
+audio.volume = 0.25;
 
 const musicBox = document.createElement('div');
 musicBox.style.cssText = `position:fixed; right:16px; bottom:16px; text-align:right;
@@ -325,7 +411,7 @@ musicBox.innerHTML = `
     <button id="music-btn" style="padding:8px 14px;border:0;border-radius:8px;
       background:rgba(255,255,255,.15);color:#fff;cursor:pointer;font:14px system-ui">▶ Turn on music</button>
     <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.4"
-      style="width:90px; accent-color:#fff; cursor:pointer" aria-label="Głośność">
+      style="width:90px; accent-color:#fff; cursor:pointer" aria-label="Volume">
   </div>
   <div style="margin-top:6px">${MUSIC_CREDIT}</div>`;
 document.body.appendChild(musicBox);
