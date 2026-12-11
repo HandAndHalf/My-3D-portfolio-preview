@@ -113,7 +113,7 @@ scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({
 // Woda
 const WATER_LEVEL = -0.5;
 const WATER_SIZE = 1200;
-const WATER_SEGMENTS = 130; // mniej = większe fasety
+const WATER_SEGMENTS = 150; // mniej = większe fasety
 
 scene.fog = new THREE.Fog(0x050a18, 120, 400);
 
@@ -311,9 +311,69 @@ const namePlane = new THREE.Mesh(
   new THREE.PlaneGeometry(260, 65),
   new THREE.MeshBasicMaterial({ map: nameTexture, transparent: true, depthWrite: false })
 );
-namePlane.position.set(0, 40, -180); // daleko za wodą, wysoko
+namePlane.position.set(0, 65, -180); // daleko za wodą, wysoko
 
 scene.add(namePlane);
+// ---------- Zrzuty ekranu gier (nad napisem z imieniem) ----------
+const screenshots = [
+  { file: 'cod6.jpg' },
+  { file: 'light.jpg' },
+  { file: 'mw3.jpg' },
+];
+const SCREENSHOT_WIDTH = 65;
+const SCREENSHOT_HEIGHT = 35.5; // proporcja 16:9, dostosuj jeśli inna
+const SCREENSHOT_SPACING = 98;
+const SCREENSHOT_Y =95; // wyżej niż napis z imieniem (który jest na y=40)
+const SCREENSHOT_Z = -180; // ta sama głębokość co napis
+
+screenshots.forEach((s, i) => {
+  new THREE.TextureLoader().load(`/images/${s.file}`, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+    plane.position.set(
+      (i - (screenshots.length - 1) / 2) * SCREENSHOT_SPACING,
+      SCREENSHOT_Y,
+      SCREENSHOT_Z
+    );
+    scene.add(plane);
+  });
+});
+// ---------- Certyfikaty (pod napisem z imieniem) ----------
+const certificates = [
+  { file: 'certyfikat.jpg' },
+  { file: 'certyfikat2.jpg' },
+];
+const CERT_TARGET_WIDTH = 75; // szerokość certyfikatu w scenie
+const CERT_SPACING = 95;
+const CERT_Y = 30; // niżej niż napis (który jest na y=40)
+const CERT_Z = -180; // ta sama głębokość co napis i zrzuty ekranu
+
+certificates.forEach((c, i) => {
+  new THREE.TextureLoader().load(`/images/${c.file}`, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); // maksymalna ostrość tekstu
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+
+    // Prawdziwe proporcje obrazka, żeby tekst się nie rozciągnął
+    const aspect = tex.image.width / tex.image.height;
+    const width = CERT_TARGET_WIDTH;
+    const height = width / aspect;
+
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+    plane.position.set(
+      (i - (certificates.length - 1) / 2) * CERT_SPACING,
+      CERT_Y,
+      CERT_Z
+    );
+    scene.add(plane);
+  });
+});
 
 // ---------- Płynny przelot kamery ----------
 const goalPos = new THREE.Vector3();
@@ -323,8 +383,8 @@ let current = -1;
 
 function showOverview() {
   current = -1;
-  const width = Math.max(projects.length * SPACING, 20);
-  goalPos.set(0, width * 0.3, width * 0.9);
+  const width = Math.max(projects.length * SPACING, 80);
+  goalPos.set(0, width * 0.2, width * 0.9);
   goalTarget.set(0, MODEL_SIZE * 0.8, 0);
   flying = true;
   panel.style.opacity = 0;
