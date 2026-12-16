@@ -289,11 +289,82 @@ controls.maxDistance = 130; // nie da się oddalić poza scenę
 controls.maxPolarAngle = Math.PI / 2 - 0.02; // kamera nie wejdzie pod podłogę
 
 // ---------- Interfejs (tworzony z JS, bez ruszania HTML) ----------
+// Wspólny wygląd paneli: zmiana tutaj działa na wszystkie naraz
+const uiStyle = document.createElement('style');
+uiStyle.textContent = `
+  /* Wielkość całego UI: 1 = duże, 0.8 = o 20% mniejsze */
+  .ui-box, .ui-hint { zoom: 0.8; }
+
+  .ui-box {
+    --ui-bg: rgba(7, 9, 14, .96);       /* tło paneli */
+    --ui-line: rgba(255, 255, 255, .13); /* ramki i linie */
+    --ui-text: #f2f4f8;
+    --ui-muted: #a3abba;
+    position: fixed; box-sizing: border-box;
+    background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 0;
+    color: var(--ui-text); font: 14px/1.5 system-ui, sans-serif;
+  }
+
+  .model-panel {
+    left: 16px; bottom: 16px; width: 380px; padding: 18px 20px 20px;
+    opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  .model-panel h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; font-weight: 600; }
+  .model-panel p { margin: 0; color: var(--ui-muted); }
+
+  .music-panel { right: 16px; bottom: 16px; width: 320px; }
+  .music-row { display: flex; align-items: stretch; height: 46px; }
+  .music-panel button {
+    display: flex; align-items: center; gap: 10px; flex: 0 0 172px; padding: 0 16px;
+    background: none; border: 0; border-right: 1px solid var(--ui-line); border-radius: 0;
+    color: inherit; font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+    transition: background .15s;
+  }
+  .music-panel button:hover { background: rgba(255, 255, 255, .09); }
+  .music-panel button:active { background: rgba(255, 255, 255, .15); }
+  .music-panel button svg { width: 12px; height: 12px; fill: currentColor; flex: none; }
+  .music-volume { flex: 1; display: flex; align-items: center; padding: 0 16px; }
+  .music-credit {
+    padding: 8px 16px; border-top: 1px solid var(--ui-line);
+    color: var(--ui-muted); font-size: 13px;
+  }
+
+  .music-panel input {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 0;
+    background: none; cursor: pointer;
+  }
+  .music-panel input::-webkit-slider-runnable-track {
+    height: 4px;
+    background: linear-gradient(90deg, #f2f4f8 var(--level), rgba(255, 255, 255, .22) var(--level));
+  }
+  .music-panel input::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 8px; height: 18px; margin-top: -7px;
+    background: #f2f4f8; border: 0; border-radius: 0;
+  }
+  .music-panel input::-moz-range-track { height: 4px; background: rgba(255, 255, 255, .22); }
+  .music-panel input::-moz-range-progress { height: 4px; background: #f2f4f8; }
+  .music-panel input::-moz-range-thumb {
+    width: 8px; height: 18px; background: #f2f4f8; border: 0; border-radius: 0;
+  }
+  .music-panel button:focus-visible, .music-panel input:focus-visible {
+    outline: 2px solid #8fdcff; outline-offset: -2px;
+  }
+
+  .welcome-box { top: 16px; right: 16px; width: 320px; padding: 16px 20px; }
+
+  /* Telefon: panele na całą szerokość, opis modelu nad muzyką */
+  @media (max-width: 760px) {
+    .ui-box, .ui-hint { zoom: 1; } /* na telefonie zostaje większe, żeby dało się trafić palcem */
+    .model-panel, .music-panel, .welcome-box { left: 12px; right: 12px; width: auto; }
+    .music-panel { bottom: 12px; }
+    .model-panel { bottom: 106px; }
+    .welcome-box { top: 128px; }
+  }
+`;
+document.head.appendChild(uiStyle);
+
 const panel = document.createElement('div');
-panel.style.cssText = `
-  position:fixed; left:24px; bottom:24px; max-width:320px; padding:16px 20px;
-  background:rgba(20,20,28,.85); color:#fff; font-family:system-ui,sans-serif;
-  border-radius:12px; opacity:0; transition:opacity .3s; pointer-events:none;`;
+panel.className = 'ui-box model-panel';
 document.body.appendChild(panel);
 
 const hint = document.createElement('div');
@@ -301,6 +372,7 @@ hint.innerHTML = `Click the model to zoom and preview it. Esc to leave the previ
                   Shift and left click allows to move the camera freely`;
 hint.style.cssText = `position:fixed; top:16px; left:16px; text-align:left;
   color:#ddd; font:15px/1.4 system-ui,sans-serif; pointer-events:none;`;
+hint.className = 'ui-hint';
 document.body.appendChild(hint);
 
 const loadingEl = document.createElement('div');
@@ -312,9 +384,7 @@ document.body.appendChild(loadingEl);
 const welcomeBox = document.createElement('div');
 welcomeBox.innerHTML = `I'm glad you entered my small page! These are only few of my models
   (and frankly I don't know JavaScript enough to make it look prettier) but I hope you enjoy`;
-welcomeBox.style.cssText = `position:fixed; top:16px; right:16px; max-width:280px;
-  padding:14px 18px; background:rgba(20,20,28,.75); color:#ddd;
-  font:14px/1.5 system-ui,sans-serif; border-radius:10px;`;
+welcomeBox.className = 'ui-box welcome-box';
 document.body.appendChild(welcomeBox);
 
 const WELCOME_TIME = 15; // ile sekund notatka jest w pełni widoczna
@@ -936,8 +1006,8 @@ function focusOn(i) {
   goalTarget.set(g.position.x, MODEL_SIZE * 0.35, g.position.z);
   goalPos.set(g.position.x + MODEL_SIZE * 0.35, MODEL_SIZE * 0.5, g.position.z + MODEL_SIZE * 1.1);
   flying = true;
-  panel.innerHTML = `<h2 style="margin:0 0 6px">${g.userData.project.title}</h2>
-                     <p style="margin:0;color:#ccc">${g.userData.project.desc}</p>`;
+  panel.innerHTML = `<h2>${g.userData.project.title}</h2>
+                     <p>${g.userData.project.desc}</p>`;
   panel.style.opacity = 1;
 }
 
@@ -1011,20 +1081,30 @@ let volume = 0.25;       // głośność ogólna (suwak), wspólna dla muzyki i 
 audio.volume = volume * MUSIC_LEVEL;
 
 const musicBox = document.createElement('div');
-musicBox.style.cssText = `position:fixed; right:16px; bottom:16px; text-align:right;
-  font:12px system-ui,sans-serif; color:#aaa;`;
+musicBox.className = 'ui-box music-panel';
 musicBox.innerHTML = `
-  <div style="display:flex; align-items:center; gap:10px; justify-content:flex-end">
-    <button id="music-btn" style="padding:8px 14px;border:0;border-radius:8px;
-      background:rgba(255,255,255,.15);color:#fff;cursor:pointer;font:14px system-ui">▶ Turn on music</button>
-    <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.4"
-      style="width:90px; accent-color:#fff; cursor:pointer" aria-label="Volume">
+  <div class="music-row">
+    <button id="music-btn" type="button"></button>
+    <div class="music-volume">
+      <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.4" aria-label="Volume">
+    </div>
   </div>
-  <div style="margin-top:6px">${MUSIC_CREDIT}</div>`;
+  <div class="music-credit">${MUSIC_CREDIT}</div>`;
 document.body.appendChild(musicBox);
 
 const musicBtn = document.getElementById('music-btn');
 const volSlider = document.getElementById('vol-slider');
+
+const PLAY_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 0l10 6-10 6z"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 0h3.5v12H1zM7.5 0H11v12H7.5z"/></svg>';
+function showMusicState(playing) {
+  musicBtn.innerHTML = playing ? `${PAUSE_ICON}Turn off music` : `${PLAY_ICON}Turn on music`;
+}
+function showVolume() {
+  volSlider.style.setProperty('--level', `${volSlider.value * 100}%`); // wypełnienie suwaka
+}
+showMusicState(false);
+showVolume();
 
 // Efekty dźwiękowe: strzały liczone w kodzie, aura miecza z pliku.
 // Przeglądarka pozwala na dźwięk dopiero po pierwszym kliknięciu lub klawiszu.
@@ -1104,14 +1184,15 @@ musicBtn.addEventListener('click', () => {
   initSound();
   if (audio.paused) {
     audio.play();
-    musicBtn.textContent = '⏸ Turn off music';
+    showMusicState(true);
   } else {
     audio.pause();
-    musicBtn.textContent = '▶ Turn on music';
+    showMusicState(false);
   }
 });
 
 volSlider.addEventListener('input', () => {
   volume = parseFloat(volSlider.value);
+  showVolume();
   audio.volume = volume * MUSIC_LEVEL;
 });
