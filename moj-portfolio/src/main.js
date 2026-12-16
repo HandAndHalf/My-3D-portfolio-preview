@@ -560,7 +560,9 @@ const AURA_LIGHT = 0x8fdcff; // kolor aury przy ostrzu
 const SPARKS = 70;           // liczba iskier
 const MAGIC_NEAR = 12;       // bliżej niż tyle: pełny efekt i dźwięk
 const MAGIC_FAR = 30;        // dalej niż tyle: cisza
-const MAGIC_VOLUME = 1.2;    // głośność magii względem suwaka
+const MAGIC_VOLUME = 0.5;    // głośność dźwięku aury względem suwaka
+const MAGIC_FADE_IN = 0.4;   // jak szybko dźwięk narasta przy zbliżaniu
+const MAGIC_FADE_OUT = 1.3;  // jak powoli cichnie przy oddalaniu (więcej = dłużej)
 
 const AURA_LAYERS = 7;
 const auraUniforms = {
@@ -1024,13 +1026,11 @@ document.body.appendChild(musicBox);
 const musicBtn = document.getElementById('music-btn');
 const volSlider = document.getElementById('vol-slider');
 
-// Efekty dźwiękowe liczone w kodzie, bez dodatkowych plików.
+// Efekty dźwiękowe: strzały liczone w kodzie, aura miecza z pliku.
 // Przeglądarka pozwala na dźwięk dopiero po pierwszym kliknięciu lub klawiszu.
 let sfx = null;
 let shotBuffer = null;
 let magicGain = null;
-let magicBus = null;
-let nextChime = 0;
 
 function initSound() {
   if (sfx) return;
@@ -1060,71 +1060,38 @@ function playShot() {
   src.start();
 }
 
-// Magia miecza: wysoki, falujący dźwięk z pogłosem i dzwoneczkami
-function initMagicSound() {
+// Dźwięk aury miecza: zapętlony plik, głośność zależy od odległości kamery
+const MAGIC_FILE = '/music/AuraMiecza.mp3';
+const MAGIC_LOOP_START = 1;                    // plik ma sekundę zapasu z obu stron,
+const MAGIC_LOOP_END = MAGIC_LOOP_START + 11.30812; // dzięki temu pętla nie trzaska
+
+async function initMagicSound() {
   magicGain = sfx.createGain();
   magicGain.gain.value = 0;
   magicGain.connect(sfx.destination);
-
-  // Pogłos z wygasającego szumu
-  const length = sfx.sampleRate * 2.5;
-  const impulse = sfx.createBuffer(2, length, sfx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = impulse.getChannelData(c);
-    for (let i = 0; i < length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
-  }
-  const reverb = sfx.createConvolver();
-  reverb.buffer = impulse;
-  reverb.connect(magicGain);
-  magicBus = reverb; // tu wpadają też dzwoneczki
-
-  // [częstotliwość, głośność, szybkość falowania]
-  const tones = [
-    [220, 0.10, 0.13], [329.6, 0.07, 0.19],
-    [880, 0.05, 0.31], [883, 0.05, 0.23],
-    [1318.5, 0.035, 0.41], [1322, 0.035, 0.29],
-    [1975.5, 0.018, 0.53], [2637, 0.010, 0.67],
-  ];
-  for (const [freq, volume, speed] of tones) {
-    const osc = sfx.createOscillator();
-    osc.frequency.value = freq;
-    const gain = sfx.createGain();
-    gain.gain.value = volume * 0.6;
-    const lfo = sfx.createOscillator();
-    lfo.frequency.value = speed;
-    const depth = sfx.createGain();
-    depth.gain.value = volume * 0.4;
-    lfo.connect(depth).connect(gain.gain);
-    osc.connect(gain);
-    gain.connect(magicGain);
-    gain.connect(reverb);
-    osc.start();
-    lfo.start();
+  try {
+    const response = await fetch(MAGIC_FILE);
+    const source = sfx.createBufferSource();
+    source.buffer = await sfx.decodeAudioData(await response.arrayBuffer());
+    source.loop = true;
+    source.loopStart = MAGIC_LOOP_START;
+    source.loopEnd = MAGIC_LOOP_END;
+    source.connect(magicGain);
+    source.start(0, MAGIC_LOOP_START);
+  } catch (err) {
+    console.error('Błąd ładowania dźwięku aury:', err);
   }
 }
 
-function playChime() {
-  const notes = [1760, 1975.5, 2349.3, 2637, 3136, 3520];
-  const osc = sfx.createOscillator();
-  osc.frequency.value = notes[Math.floor(Math.random() * notes.length)];
-  const gain = sfx.createGain();
-  const now = sfx.currentTime;
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.06, now + 0.02);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
-  osc.connect(gain).connect(magicBus);
-  osc.start(now);
-  osc.stop(now + 1.25);
-}
-
+let lastMagicTarget = 0;
+let magicFade = MAGIC_FADE_IN;
 function updateMagicSound() {
   if (!sfx || sfx.state !== 'running') return;
-  const now = sfx.currentTime;
-  magicGain.gain.setTargetAtTime(magicLevel * volume * MAGIC_VOLUME, now, 0.15);
-  if (magicLevel > 0.05 && now > nextChime) {
-    playChime();
-    nextChime = now + THREE.MathUtils.randFloat(0.25, 0.9);
-  }
+  const target = magicLevel * volume * MAGIC_VOLUME;
+  if (target > lastMagicTarget + 0.0001) magicFade = MAGIC_FADE_IN;
+  else if (target < lastMagicTarget - 0.0001) magicFade = MAGIC_FADE_OUT;
+  lastMagicTarget = target;
+  magicGain.gain.setTargetAtTime(target, sfx.currentTime, magicFade);
 }
 
 addEventListener('pointerup', initSound);
