@@ -1117,7 +1117,7 @@ function initSound() {
   sfx = new AudioContext();
   initMagicSound();
 
-  // Strzał: krótki szum, gra tylko przy włączonej muzyce
+  // Strzał: krótki szum, gra także bez muzyki, po pierwszym kliknięciu
   const length = Math.floor(sfx.sampleRate * 0.12);
   shotBuffer = sfx.createBuffer(1, length, sfx.sampleRate);
   const data = shotBuffer.getChannelData(0);
@@ -1127,7 +1127,7 @@ function initSound() {
 }
 
 function playShot() {
-  if (!sfx || audio.paused) return;
+  if (!sfx) return;
   const src = sfx.createBufferSource();
   src.buffer = shotBuffer;
   src.playbackRate.value = THREE.MathUtils.randFloat(0.85, 1.1);
