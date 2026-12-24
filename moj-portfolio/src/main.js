@@ -59,15 +59,15 @@ const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
 }));
 scene.add(stars);
 
-// ---------- Księżyc i chmury (styl PS2: płaskie obrazki, małe tekstury) ----------
-const MOON_DIR = new THREE.Vector3(176, 42, -322).normalize(); // kierunek: w prawo, w górę, w głąb
-const MOON_SIZE = 57.6;       // średnica księżyca
+
+const MOON_DIR = new THREE.Vector3(176, 60, -322).normalize(); 
+const MOON_SIZE = 37.6;       // średnica księżyca
 const MOON_GLOW = 0.225;      // siła poświaty wokół księżyca
 const MOON_LIGHT = 0.1;       // siła światła księżyca na wodzie, podłodze i modelach
 const CLOUD_SPEED = 0.04;     // tempo płynięcia chmur (z prawej do lewej)
 const CLOUD_AMOUNT = 0.45;    // ile chmur (0 = czyste niebo, 1 = całkiem pochmurno)
 
-// Niebo podąża za kamerą, dlatego księżyc wydaje się nieskończenie daleko
+
 const farSky = new THREE.Group();
 farSky.add(sky, stars);
 scene.add(farSky);
@@ -81,7 +81,7 @@ moon.scale.setScalar(MOON_SIZE);
 moon.renderOrder = -3;
 farSky.add(moon);
 
-// Poświata: mały, rozmyty gradient
+
 const moonGlowCanvas = document.createElement('canvas');
 moonGlowCanvas.width = moonGlowCanvas.height = 64;
 const mctx = moonGlowCanvas.getContext('2d');
@@ -104,7 +104,7 @@ moonGlow.scale.setScalar(MOON_SIZE * 4.6);
 moonGlow.renderOrder = -4;
 farSky.add(moonGlow);
 
-// Chmury: płaska warstwa wysoko nad sceną, dwie kopie jednej małej tekstury
+
 const cloudTexture = skyLoader.load('/textures/chmury.png');
 cloudTexture.wrapS = THREE.RepeatWrapping;
 cloudTexture.wrapT = THREE.MirroredRepeatWrapping;
@@ -154,9 +154,9 @@ const clouds = new THREE.Mesh(
 clouds.renderOrder = -2;
 farSky.add(clouds);
 
-// Chłodne światło od strony księżyca
+
 const moonLight = new THREE.DirectionalLight(0xa9c4ff, MOON_LIGHT);
-moonLight.position.set(176, 50, -322);
+moonLight.position.set(176, 55, -322);
 scene.add(moonLight);
 
 function updateMoon(t) {
@@ -177,30 +177,30 @@ const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(5, 10, 7);
 scene.add(sun);
 
-// Podłoga (ciemne deski w jodełkę) i woda dookoła
-const FLOOR_WIDTH = 150;   // szerokość podłogi
-const FLOOR_DEPTH = 90;    // głębokość podłogi
+
+const FLOOR_WIDTH = 150;   // szerokość 
+const FLOOR_DEPTH = 90;    // głębokość 
 const FLOOR_TILE = 30;     // ile jednostek zajmuje jedno powtórzenie tekstury (mniej = drobniejsze deski)
-const FLOOR_BRIGHTNESS = 0.32; // jasność desek
-const FLOOR_SHINE = 0.2;      // siła odbić na deskach
+const FLOOR_BRIGHTNESS = 0.32;
+const FLOOR_SHINE = 0.2;      
 
 const floorLoader = new THREE.TextureLoader();
 function floorTexture(file) {
   const tex = floorLoader.load(`/textures/${file}`);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(FLOOR_WIDTH / FLOOR_TILE, FLOOR_DEPTH / FLOOR_TILE);
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); // ostre deski także pod kątem
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); 
   return tex;
 }
 const floorColor = floorTexture('podloga_kolor.jpg');
 floorColor.colorSpace = THREE.SRGBColorSpace;
 
-// Odbicia tylko dla podłogi, reszta sceny zostaje bez zmian
+
 const pmrem = new THREE.PMREMGenerator(renderer);
 const floorReflections = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 pmrem.dispose();
 
-// R = cień w szczelinach, G = szorstkość
+
 const floorSurface = floorTexture('podloga_szorstkosc.jpg');
 
 const floor = new THREE.Mesh(
@@ -219,7 +219,7 @@ floor.rotation.x = -Math.PI / 2;
 floor.position.y = -0.02;
 scene.add(floor);
 
-// Boki podłogi, żeby wyglądała jak platforma nad wodą
+
 const floorSide = new THREE.Mesh(
   new THREE.BoxGeometry(FLOOR_WIDTH, 1, FLOOR_DEPTH),
   new THREE.MeshStandardMaterial({ color: 0x15110e, roughness: 0.7 })
@@ -1140,10 +1140,10 @@ function playShot() {
   src.start();
 }
 
-// Dźwięk aury miecza: zapętlony plik, głośność zależy od odległości kamery
+// Tutaj dźwięk aury 
 const MAGIC_FILE = '/music/AuraMiecza.mp3';
-const MAGIC_LOOP_START = 1;                    // plik ma sekundę zapasu z obu stron,
-const MAGIC_LOOP_END = MAGIC_LOOP_START + 11.30812; // dzięki temu pętla nie trzaska
+const MAGIC_LOOP_START = 1;                    
+const MAGIC_LOOP_END = MAGIC_LOOP_START + 11.30812; 
 
 async function initMagicSound() {
   magicGain = sfx.createGain();
