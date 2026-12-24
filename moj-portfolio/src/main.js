@@ -312,52 +312,57 @@ uiStyle.textContent = `
   .model-panel h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; font-weight: 600; }
   .model-panel p { margin: 0; color: var(--ui-muted); }
 
-  .music-panel { right: 16px; bottom: 16px; width: 320px; }
-  .music-row { display: flex; align-items: stretch; height: 46px; }
+  /* Muzyka: bez tła i ramki, przygaszona, rozjaśnia się po najechaniu */
+  .music-panel {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px;
+    color: #dfe6f2; font: 12px/1 system-ui, sans-serif; letter-spacing: .03em; white-space: nowrap;
+    text-shadow: 0 0 6px rgba(3, 8, 20, .9);
+    --visible: .5; /* zwykła widoczność paska */
+    opacity: var(--visible); transition: opacity .3s;
+  }
+  .music-panel.idle { opacity: calc(var(--visible) * .5); transition-duration: 1.5s; } /* nieużywany: o połowę słabszy */
+  .music-panel:has(:focus-visible) { opacity: .95; }
+  @media (hover: hover) { .music-panel:hover { opacity: .95; transition-duration: .3s; } }
   .music-panel button {
-    display: flex; align-items: center; gap: 10px; flex: 0 0 172px; padding: 0 16px;
-    background: none; border: 0; border-right: 1px solid var(--ui-line); border-radius: 0;
-    color: inherit; font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
-    transition: background .15s;
+    display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+    background: none; border: 0; color: inherit; cursor: pointer;
   }
-  .music-panel button:hover { background: rgba(255, 255, 255, .09); }
-  .music-panel button:active { background: rgba(255, 255, 255, .15); }
-  .music-panel button svg { width: 12px; height: 12px; fill: currentColor; flex: none; }
-  .music-volume { flex: 1; display: flex; align-items: center; padding: 0 16px; }
-  .music-credit {
-    padding: 8px 16px; border-top: 1px solid var(--ui-line);
-    color: var(--ui-muted); font-size: 13px;
-  }
-
+  .music-panel button svg { width: 11px; height: 11px; fill: currentColor; }
   .music-panel input {
-    -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 0;
+    -webkit-appearance: none; appearance: none; width: 64px; height: 32px; margin: 0 0 0 6px;
     background: none; cursor: pointer;
   }
   .music-panel input::-webkit-slider-runnable-track {
-    height: 4px;
-    background: linear-gradient(90deg, #f2f4f8 var(--level), rgba(255, 255, 255, .22) var(--level));
+    height: 1px;
+    background: linear-gradient(90deg, #dfe6f2 var(--level), rgba(223, 230, 242, .35) var(--level));
   }
   .music-panel input::-webkit-slider-thumb {
-    -webkit-appearance: none; width: 8px; height: 18px; margin-top: -7px;
-    background: #f2f4f8; border: 0; border-radius: 0;
+    -webkit-appearance: none; width: 7px; height: 7px; margin-top: -3px;
+    background: #dfe6f2; border: 0; border-radius: 50%;
   }
-  .music-panel input::-moz-range-track { height: 4px; background: rgba(255, 255, 255, .22); }
-  .music-panel input::-moz-range-progress { height: 4px; background: #f2f4f8; }
+  .music-panel input::-moz-range-track { height: 1px; background: rgba(223, 230, 242, .35); }
+  .music-panel input::-moz-range-progress { height: 1px; background: #dfe6f2; }
   .music-panel input::-moz-range-thumb {
-    width: 8px; height: 18px; background: #f2f4f8; border: 0; border-radius: 0;
+    width: 7px; height: 7px; background: #dfe6f2; border: 0; border-radius: 50%;
   }
   .music-panel button:focus-visible, .music-panel input:focus-visible {
-    outline: 2px solid #8fdcff; outline-offset: -2px;
+    outline: 1px solid #8fdcff; outline-offset: -2px;
   }
 
   .welcome-box { top: 16px; right: 16px; width: 320px; padding: 16px 20px; }
 
+  /* Węższe okno: opis modelu nad paskiem muzyki, żeby się nie nakładały */
+  @media (max-width: 1000px) { .model-panel { bottom: 72px; } }
+
   /* Telefon: panele na całą szerokość, opis modelu nad muzyką */
   @media (max-width: 760px) {
     .ui-box, .ui-hint { zoom: 1; } /* na telefonie zostaje większe, żeby dało się trafić palcem */
-    .model-panel, .music-panel, .welcome-box { left: 12px; right: 12px; width: auto; }
-    .music-panel { bottom: 12px; }
-    .model-panel { bottom: 106px; }
+    .model-panel, .welcome-box { left: 12px; right: 12px; width: auto; }
+    .music-panel { bottom: 8px; --visible: .7; }
+    .music-panel button, .music-panel input { height: 44px; }
+    .music-panel button { width: 44px; }
+    .model-panel { bottom: 60px; }
     .welcome-box { top: 128px; }
   }
 `;
@@ -407,6 +412,7 @@ manager.onProgress = (_, loaded, total) => {
 manager.onLoad = () => {
   loadingEl.style.opacity = 0;
   setTimeout(() => loadingEl.remove(), 600);
+  dimMusicLater();
   hideWelcomeLater(); // odliczanie rusza dopiero, gdy strona się wczyta
 };
 
@@ -1071,9 +1077,9 @@ renderer.setAnimationLoop(() => {
 });
 
 // ---------- Muzyka ----------
-const MUSIC_CREDIT = 'Music: Paul Anthony Romeo';
+const MUSIC_CREDIT = 'Music: Marcin Przybyłowicz';
 
-const audio = new Audio('/music/WaterTheme.mp3');
+const audio = new Audio('/music/VillageMusic.mp3');
 audio.loop = true;
 
 const MUSIC_LEVEL = 0.8; // głośność samej muzyki: 0.8 = 20% ciszej
@@ -1081,15 +1087,11 @@ let volume = 0.25;       // głośność ogólna (suwak), wspólna dla muzyki i 
 audio.volume = volume * MUSIC_LEVEL;
 
 const musicBox = document.createElement('div');
-musicBox.className = 'ui-box music-panel';
+musicBox.className = 'music-panel';
 musicBox.innerHTML = `
-  <div class="music-row">
-    <button id="music-btn" type="button"></button>
-    <div class="music-volume">
-      <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.4" aria-label="Volume">
-    </div>
-  </div>
-  <div class="music-credit">${MUSIC_CREDIT}</div>`;
+  <button id="music-btn" type="button"></button>
+  <span>${MUSIC_CREDIT}</span>
+  <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="${volume}" aria-label="Volume">`;
 document.body.appendChild(musicBox);
 
 const musicBtn = document.getElementById('music-btn');
@@ -1098,7 +1100,8 @@ const volSlider = document.getElementById('vol-slider');
 const PLAY_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 0l10 6-10 6z"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 0h3.5v12H1zM7.5 0H11v12H7.5z"/></svg>';
 function showMusicState(playing) {
-  musicBtn.innerHTML = playing ? `${PAUSE_ICON}Turn off music` : `${PLAY_ICON}Turn on music`;
+  musicBtn.innerHTML = playing ? PAUSE_ICON : PLAY_ICON;
+  musicBtn.setAttribute('aria-label', playing ? 'Pause music' : 'Play music');
 }
 function showVolume() {
   volSlider.style.setProperty('--level', `${volSlider.value * 100}%`); // wypełnienie suwaka
@@ -1190,6 +1193,19 @@ musicBtn.addEventListener('click', () => {
     showMusicState(false);
   }
 });
+
+// Pasek muzyki przygasa, gdy nikt go nie używa
+const MUSIC_IDLE_TIME = 5; // po ilu sekundach bez kursora
+let musicIdleTimer = 0;
+function dimMusicLater() {
+  clearTimeout(musicIdleTimer);
+  musicIdleTimer = setTimeout(() => musicBox.classList.add('idle'), MUSIC_IDLE_TIME * 1000);
+}
+musicBox.addEventListener('pointerenter', () => {
+  clearTimeout(musicIdleTimer);
+  musicBox.classList.remove('idle');
+});
+musicBox.addEventListener('pointerleave', dimMusicLater);
 
 volSlider.addEventListener('input', () => {
   volume = parseFloat(volSlider.value);
