@@ -9,10 +9,12 @@ const projects = [
   { file: 'FlameFinal.glb',  title: 'Real dungeon',  desc: 'After getting confident with the basics I jumped straight into creating a full dungeon scene with a sort of Excalibur in the middle' },
   { file: 'NewDino.glb',  title: 'Low poly dinosaur and simple scene',  desc: 'My first 3D scene with a low-poly dinosaur using a reference' },
   { file: 'HP_Coffe_Grinder_WIP.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.', scale: 0.6, offsetX: 6 },
-  { file: 'Plejnglb.glb', title: 'Spitfire plane model', desc: "Using real picture as a texture reference for this low poly Spitfire.", scale: 0.5, offsetX: 6 },
-  { file: 'Miecz.glb', title: 'Excalibur', desc: 'Ready to have me by your side?', offsetZ: -15, offsetX: -25, scale: 0.6 },
+  { file: 'Plejnglb.glb', title: 'Spitfire plane model', desc: "Using real picture as a texture reference for this low poly Spitfire.", scale: 0.65, offsetX: 7.5 },
+  { file: 'Golfik.glb', title: 'Turned my own car into a low poly one', desc: 'My first low poly model of a car', scale: 0.6, offsetX: 7, rotationY: -28 },
+  { file: 'Miecz.glb', title: 'Excalibur', desc: 'Ready to have me by your side?', offsetZ: -15, offsetX: -35, scale: 0.6 },
 ];
 const SPACING = 10;      // odstęp między modelami
+const ROW_CENTER = 2.5;  // środek rzędu: stały, żeby dodanie modelu nie przesuwało pozostałych
 const MODEL_SIZE = 14; // każdy model skalujemy do tego rozmiaru
 const MODELS_SCALE = 1.2; // powiększenie wszystkich modeli naraz (razem z odstępami)
 // =========================================
@@ -439,8 +441,9 @@ projects.forEach((p, i) => {
 
       const group = new THREE.Group();
       group.add(model);
-      group.position.x = ((i - (projects.length - 1) / 2) * SPACING + (p.offsetX ?? 0)) * MODELS_SCALE;
+      group.position.x = ((i - ROW_CENTER) * SPACING + (p.offsetX ?? 0)) * MODELS_SCALE;
       group.position.z = (p.offsetZ ?? 0) * MODELS_SCALE;
+      group.rotation.y = THREE.MathUtils.degToRad(p.rotationY ?? 0);
       group.userData = { project: p, index: i };
       scene.add(group);
       groups[i] = group;
@@ -471,7 +474,6 @@ const BULLET_SPEED = 90;     // prędkość pocisków
 const BULLET_LIFE = 1.1;     // po ilu sekundach pocisk znika
 const PAUSE_MIN = 4;         // najkrótsza przerwa między akcjami
 const PAUSE_MAX = 8;         // najdłuższa przerwa
-const SHOT_VOLUME = 1;       // głośność strzałów względem suwaka
 
 new GLTFLoader(manager).load(`/models/${PLANE_FILE}`, (gltf) => {
   const model = gltf.scene;
@@ -542,7 +544,6 @@ function fireGuns() {
     b.life = BULLET_LIFE;
     b.mesh.visible = true;
   }
-  playShot();
 }
 
 function updateBullets(dt) {
@@ -621,6 +622,596 @@ function updatePlane(t, dt) {
     flash.visible = shooting && Math.random() > 0.4; // migotanie
     flash.scale.setScalar(THREE.MathUtils.randFloat(0.35, 0.7));
   }
+}
+
+// ---------- Jeżdżący Golf (dekoracyjny, krąży po podłodze wokół modeli) ----------
+const CAR_FILE = 'Golfik.glb';
+
+// ------ Ustawienia jazdy Golfa (zmieniaj śmiało) ------
+const CAR_LENGTH = 8.4 * MODELS_SCALE; // długość jeżdżącego samochodu
+const CAR_TOP_SPEED = 23;    // największa prędkość (na krótkich prostych jej nie osiąga)
+const CAR_POWER = 4.5;       // jak szybko się rozpędza: mniej = wolniej i spokojniej
+const CAR_CORNER_SPEED = 10.5; // prędkość w zwykłym zakręcie
+const DRIFT_ENTRY_SPEED = 15;  // prędkość, z jaką wpada w drift
+const DRIFT_CORNERS = [2, 4];  // na których zakrętach driftuje: 1 = lewy przód, 2 = prawy przód, 3 = prawy tył, 4 = lewy tył
+const DRIFT_ANGLE = 30;      // jak mocno zarzuca bokiem (stopnie)
+const DRIFT_SWAY = 0.5;      // jak mocno zakołysze po drifcie: 1 = wcale, 0.5 = delikatnie, 0.3 = mocno
+const SMOKE_AMOUNT = 1;      // ilość dymu: 0 = brak, 1 = normalnie, 2 = dużo
+
+const HEADLIGHT_POWER = 1;   // reflektory: 0 = wyłączone, 1 = delikatnie, 2 = mocno
+const TAILLIGHT_POWER = 1;   // tylne lampy: 0 = wyłączone, 1 = delikatnie, 2 = mocno
+const TIRE_MARKS = 1;        // ślady opon tam, gdzie driftuje: 0 = brak, 1 = normalnie, 2 = mocno
+
+// Narożniki trasy [x, z]: z dodatnie = bliżej widza. Zakręty zaokrąglają się same.
+const CAR_ROUTE = [[-43, 20], [43, 20], [61, -34], [-61, -34]];
+const CORNER_SIZE = 18;      // ile przed narożnikiem zaczyna się zakręt
+
+// Trasa: proste odcinki połączone łukami
+const carTrack = new THREE.CurvePath();
+const carCorners = []; // { start, length, turn, drift } w jednostkach drogi; turn: 1 = w lewo, -1 = w prawo
+{
+  const points = CAR_ROUTE.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const towards = (a, b) => a.clone().add(b.clone().sub(a).setLength(CORNER_SIZE));
+  let road = 0;
+  points.forEach((corner, i) => {
+    const prev = points[(i + points.length - 1) % points.length];
+    const next = points[(i + 1) % points.length];
+    const bend = new THREE.QuadraticBezierCurve3(towards(corner, prev), corner, towards(corner, next));
+    const straight = new THREE.LineCurve3(towards(corner, next), towards(next, corner));
+    const turn = Math.sign(corner.clone().sub(prev).cross(next.clone().sub(corner)).y);
+    carCorners.push({ start: road, length: bend.getLength(), turn, drift: DRIFT_CORNERS.includes(i + 1) });
+    road += bend.getLength() + straight.getLength();
+    carTrack.add(bend);
+    carTrack.add(straight);
+  });
+}
+const CAR_LAP = carTrack.getLength();
+
+const carGroup = new THREE.Group(); // pozycja i kierunek jazdy
+const carBody = new THREE.Group();  // nadwozie: przechyla się na zakrętach
+const carWheels = [];               // { steer, spin, front }
+let carWheelRadius = 1;
+let carWheelBase = 1;
+carGroup.add(carBody);
+
+new GLTFLoader(manager).load(`/models/${CAR_FILE}`, (gltf) => {
+  const model = gltf.scene;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.scale.setScalar(CAR_LENGTH / Math.max(size.x, size.y, size.z));
+  box.setFromObject(model);
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.set(-center.x, -box.min.y, -center.z);
+  carBody.add(model);
+  carGroup.updateMatrixWorld(true);
+
+  // Koła to w Blenderze Felga_obrecz, .001, .002 i .003
+  const found = [];
+  model.traverse((o) => { if (o.userData.name?.startsWith('Felga_obrecz')) found.push(o); });
+  for (const wheel of found) {
+    const wheelBox = new THREE.Box3().setFromObject(wheel, true);
+    const steer = new THREE.Group(); // skręt w lewo i w prawo
+    const spin = new THREE.Group();  // toczenie
+    wheelBox.getCenter(steer.position);
+    carGroup.add(steer);
+    steer.add(spin);
+    steer.updateMatrixWorld(true);
+    spin.attach(wheel);
+    carWheelRadius = (wheelBox.max.y - wheelBox.min.y) / 2;
+    carWheels.push({ steer, spin, front: steer.position.z > 0 });
+  }
+  if (carWheels.length) {
+    const z = carWheels.map((w) => w.steer.position.z);
+    carWheelBase = Math.max(...z) - Math.min(...z);
+  }
+  setupCarLights(model);
+  scene.add(carGroup);
+  if (TIRE_MARKS > 0) addTireMarks();
+});
+
+// ---------- Światła Golfa ----------
+// Miękka, okrągła poświata przy lampach
+const haloCanvas = document.createElement('canvas');
+haloCanvas.width = haloCanvas.height = 128;
+const hctx = haloCanvas.getContext('2d');
+const haloGradient = hctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+haloGradient.addColorStop(0, 'rgba(255,255,255,1)');
+haloGradient.addColorStop(0.12, 'rgba(255,255,255,.55)');
+haloGradient.addColorStop(0.4, 'rgba(255,255,255,.14)');
+haloGradient.addColorStop(1, 'rgba(255,255,255,0)');
+hctx.fillStyle = haloGradient;
+hctx.fillRect(0, 0, 128, 128);
+const haloTexture = new THREE.CanvasTexture(haloCanvas);
+const haloMaterial = (color) => new THREE.SpriteMaterial({
+  map: haloTexture, color, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0,
+});
+const headHalo = haloMaterial(0xffefc4);
+const tailHalo = haloMaterial(0xff2a18);
+
+// Smuga światła w powietrzu przed reflektorem
+const BEAM_LENGTH = 13;
+const beamGeo = new THREE.ConeGeometry(1.7, BEAM_LENGTH, 32, 1, true);
+beamGeo.translate(0, -BEAM_LENGTH / 2, 0); // wierzchołek stożka w lampie
+beamGeo.rotateX(-Math.PI / 2);             // świeci do przodu
+const beamMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  uniforms: { power: { value: 0.24 * HEADLIGHT_POWER } },
+  vertexShader: `
+    varying float vFar;
+    varying vec3 vNormalV;
+    varying vec3 vView;
+    void main() {
+      vFar = position.z / ${BEAM_LENGTH.toFixed(1)};
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vNormalV = normalMatrix * normal;
+      vView = -mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float power;
+    varying float vFar;
+    varying vec3 vNormalV;
+    varying vec3 vView;
+    void main() {
+      float edge = abs(dot(normalize(vNormalV), normalize(vView))); // miękkie brzegi smugi
+      float fade = (1.0 - vFar) * (1.0 - vFar) * smoothstep(0.0, 0.06, vFar);
+      gl_FragColor = vec4(vec3(1.0, 0.93, 0.76) * power * fade * edge * edge, 1.0);
+    }`,
+});
+
+// Dwa osobne reflektory, każdy świeci ze swojej lampy
+const headLights = [0, 1].map(() => new THREE.SpotLight(0xffefcc, 0, 40, 0.42, 0.8, 1.2));
+const tailLight = new THREE.SpotLight(0xff2412, 0, 13, 1.0, 1, 1.2);
+const HEAD_POWER = 26;  // siła światła jednego reflektora na podłodze i modelach
+const TAIL_POWER = 7;
+const tailMaterials = [];
+let carBrakeGlow = 0;   // 1 = światła stopu
+
+// Lampy znajduje po materiałach z Blendera: Material.001 = reflektory, Material.004 = tylne
+function setupCarLights(model) {
+  const lamps = { 'Material.001': [], 'Material.004': [] };
+  const v = new THREE.Vector3();
+  model.traverse((o) => {
+    const found = o.isMesh && lamps[o.material.name];
+    if (!found) return;
+    const sides = [new THREE.Box3(), new THREE.Box3()];
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      sides[v.x > 0 ? 0 : 1].expandByPoint(v);
+    }
+    found.push(...sides);
+    if (o.material.name === 'Material.004') {
+      o.material.emissive.set(0xff1206);
+      tailMaterials.push(o.material);
+    }
+  });
+
+  const addHalo = (box, material, size, front) => {
+    const halo = new THREE.Sprite(material);
+    box.getCenter(halo.position);
+    halo.position.z = front ? box.max.z + 0.1 : box.min.z - 0.1;
+    halo.scale.setScalar(size);
+    halo.renderOrder = 4;
+    carBody.add(halo);
+    return halo.position;
+  };
+  for (const box of lamps['Material.001']) {
+    const spot = addHalo(box, headHalo, 4.2, true);
+    if (!HEADLIGHT_POWER) continue;
+    const beam = new THREE.Mesh(beamGeo, beamMaterial);
+    beam.position.copy(spot);
+    beam.rotation.x = 0.07; // lekko w dół
+    beam.renderOrder = 4;
+    carBody.add(beam);
+  }
+  for (const box of lamps['Material.004']) addHalo(box, tailHalo, 2.6, false);
+
+  const back = lamps['Material.004'][0];
+  if (HEADLIGHT_POWER) {
+    lamps['Material.001'].forEach((box, i) => {
+      const light = headLights[i];
+      box.getCenter(light.position);
+      light.position.z = box.max.z;
+      // równolegle, żeby z przodu było widać dwa równe odbicia
+      light.target.position.set(light.position.x, -0.6, box.max.z + 12);
+      carBody.add(light, light.target);
+    });
+  }
+  if (back && TAILLIGHT_POWER) {
+    tailLight.position.set(0, back.max.y, back.min.z - 0.1);
+    tailLight.target.position.set(0, -0.5, back.min.z - 4);
+    carBody.add(tailLight, tailLight.target);
+  }
+}
+
+const toCamera = new THREE.Vector3();
+function updateCarLights(dt) {
+  // Poświaty widać tylko od strony lamp, nie przez nadwozie
+  toCamera.copy(camera.position).sub(carGroup.position).setY(0).normalize();
+  const facing = toCamera.x * Math.sin(carGroup.rotation.y) + toCamera.z * Math.cos(carGroup.rotation.y);
+  const { damp, smoothstep } = THREE.MathUtils;
+  carBrakeGlow = damp(carBrakeGlow, carPush < -1.5 ? 1 : 0, 10, dt);
+  const tail = TAILLIGHT_POWER * (1 + 0.9 * carBrakeGlow);
+  headHalo.opacity = Math.min(0.85 * HEADLIGHT_POWER * smoothstep(facing, -0.25, 0.6), 1);
+  tailHalo.opacity = Math.min(0.5 * tail * smoothstep(-facing, -0.05, 0.75), 1);
+  for (const light of headLights) light.intensity = HEAD_POWER * HEADLIGHT_POWER;
+  tailLight.intensity = TAIL_POWER * tail;
+  for (const m of tailMaterials) m.emissiveIntensity = 0.45 * tail;
+}
+
+// ---------- Dym spod opon ----------
+const SMOKE_MAX = 260; // stała pula kłębów, używana w kółko
+const SMOKE_LIFE = 1.7; // po ilu sekundach kłąb znika
+const smokePuffs = Array.from({ length: SMOKE_MAX }, () => (
+  { pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: SMOKE_LIFE, size: 1, angle: 0, spin: 0 }
+));
+let nextPuff = 0;
+
+const smokeGeo = new THREE.InstancedBufferGeometry();
+smokeGeo.index = new THREE.PlaneGeometry(1, 1).index;
+smokeGeo.setAttribute('position', new THREE.PlaneGeometry(1, 1).attributes.position);
+const smokeCenter = new THREE.InstancedBufferAttribute(new Float32Array(SMOKE_MAX * 3), 3);
+const smokeLook = new THREE.InstancedBufferAttribute(new Float32Array(SMOKE_MAX * 4), 4); // rozmiar, krycie, obrót, ziarno
+smokeCenter.setUsage(THREE.DynamicDrawUsage);
+smokeLook.setUsage(THREE.DynamicDrawUsage);
+smokeGeo.setAttribute('center', smokeCenter);
+smokeGeo.setAttribute('look', smokeLook);
+smokeGeo.instanceCount = 0;
+
+const smoke = new THREE.Mesh(smokeGeo, new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  vertexShader: `
+    attribute vec3 center;
+    attribute vec4 look;
+    varying vec2 vPos;
+    varying float vAlpha;
+    varying float vSeed;
+    void main() {
+      vPos = position.xy * 2.0;
+      vAlpha = look.y;
+      vSeed = look.w;
+      float c = cos(look.z), s = sin(look.z);
+      vec4 mv = viewMatrix * vec4(center, 1.0); // kłąb zawsze przodem do kamery
+      mv.xy += mat2(c, s, -s, c) * position.xy * look.x;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    varying vec2 vPos;
+    varying float vAlpha;
+    varying float vSeed;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+                 mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    void main() {
+      vec2 p = vPos * 1.7 + vSeed * 40.0;
+      float n = noise(p) * 0.65 + noise(p * 2.3) * 0.35;
+      float puff = smoothstep(1.0, 0.15, length(vPos) + (n - 0.5) * 0.75) * smoothstep(1.0, 0.8, length(vPos));
+      vec3 color = mix(vec3(0.46, 0.50, 0.58), vec3(0.80, 0.83, 0.90), n); // szary z chłodnym światłem księżyca
+      gl_FragColor = vec4(color, puff * vAlpha);
+    }`,
+}));
+smoke.frustumCulled = false;
+smoke.renderOrder = 3;
+scene.add(smoke);
+
+const wheelSpot = new THREE.Vector3();
+function addSmoke(strength) {
+  for (const { steer, front } of carWheels) {
+    if (front) continue; // dymią tylne opony
+    const p = smokePuffs[nextPuff];
+    nextPuff = (nextPuff + 1) % SMOKE_MAX;
+    steer.getWorldPosition(wheelSpot);
+    p.pos.set(
+      wheelSpot.x + THREE.MathUtils.randFloatSpread(0.8),
+      0.35,
+      wheelSpot.z + THREE.MathUtils.randFloatSpread(0.8)
+    );
+    p.vel.copy(carVelocity).multiplyScalar(0.18);
+    p.vel.x += THREE.MathUtils.randFloatSpread(2.4);
+    p.vel.z += THREE.MathUtils.randFloatSpread(2.4);
+    p.vel.y = THREE.MathUtils.randFloat(0.7, 1.9);
+    p.age = 0;
+    p.size = THREE.MathUtils.randFloat(0.75, 1.25) * (0.6 + 0.4 * strength);
+    p.angle = Math.random() * Math.PI * 2;
+    p.spin = THREE.MathUtils.randFloatSpread(1.6);
+  }
+}
+
+function updateSmoke(dt) {
+  let n = 0;
+  smokePuffs.forEach((p, i) => {
+    if (p.age >= SMOKE_LIFE) return;
+    p.age += dt;
+    const life = Math.min(p.age / SMOKE_LIFE, 1);
+    p.vel.multiplyScalar(Math.exp(-1.6 * dt)); // powietrze hamuje dym
+    p.pos.addScaledVector(p.vel, dt);
+    const size = p.size * (1.3 + 5.2 * Math.sqrt(life));
+    const alpha = 0.34 * Math.min(p.age / 0.12, 1) * (1 - life) ** 1.4;
+    smokeCenter.setXYZ(n, p.pos.x, p.pos.y + size * 0.3, p.pos.z);
+    smokeLook.setXYZW(n, size, alpha, p.angle + p.spin * p.age, (i % 37) / 37);
+    n++;
+  });
+  smokeGeo.instanceCount = n;
+  smokeCenter.needsUpdate = smokeLook.needsUpdate = true;
+}
+
+// ---------- Jazda ----------
+const carVelocity = new THREE.Vector3();
+const carFront = new THREE.Vector3(); // punkt trasy pod przednią osią
+const carRear = new THREE.Vector3();  // punkt trasy pod tylną osią
+const carTangent = new THREE.Vector3();
+let carRoad = carCorners[0].start + carCorners[0].length; // start z miejsca, na początku przedniej prostej
+let carSpeed = 0;
+let carPush = 0;      // aktualne przyspieszenie (+) lub hamowanie (-)
+let carBraking = false;
+let carSlip = 0;      // o ile nadwozie jest zarzucone względem kierunku jazdy
+let carSlipSpeed = 0;
+let carSteer = 0;
+let carRoll = 0;
+let carPitch = 0;
+let smokeTimer = 0;
+let carRehearsal = false; // true = próbny przejazd do narysowania śladów opon
+
+const onLap = (road) => ((road % CAR_LAP) + CAR_LAP) % CAR_LAP;
+function roadAngle(road) {
+  carTrack.getTangent(onLap(road) / CAR_LAP, carTangent);
+  return Math.atan2(carTangent.x, carTangent.z);
+}
+
+function updateCar(dt) {
+  if (!carGroup.parent || dt <= 0) return;
+  const { damp, clamp, degToRad } = THREE.MathUtils;
+
+  // W którym zakręcie jest (progress 0-1) i ile brakuje do następnego
+  const corner = carCorners.find((c) => onLap(carRoad - c.start) < c.length);
+  const progress = corner ? onLap(carRoad - corner.start) / corner.length : 0;
+  let next = null;
+  let toNext = Infinity;
+  for (const c of carCorners) {
+    const d = onLap(c.start - carRoad);
+    if (c !== corner && d < toNext) { next = c; toNext = d; }
+  }
+
+  // Gaz i hamulec. Im szybciej jedzie, tym słabiej przyspiesza, jak prawdziwe auto.
+  const gas = CAR_POWER * (1 - (carSpeed / CAR_TOP_SPEED) ** 2);
+  const entry = next.drift ? DRIFT_ENTRY_SPEED : CAR_CORNER_SPEED;
+  const needed = (carSpeed ** 2 - entry ** 2) / (2 * Math.max(toNext, 0.5)); // hamowanie potrzebne, żeby zdążyć zwolnić
+  carBraking = needed > (carBraking ? 2 : 5);
+  let pushGoal = gas;
+  if (corner && progress < 0.6) pushGoal = clamp((CAR_CORNER_SPEED - carSpeed) * 2, -4, gas); // w zakręcie trzyma prędkość
+  else if (carBraking) pushGoal = -clamp(needed * 1.2, 3, 12);
+  carPush = damp(carPush, pushGoal, pushGoal < carPush || carPush < 0 ? 6 : 2, dt); // gaz dodaje stopniowo
+  carSpeed = Math.max(carSpeed + carPush * dt, 0);
+  carRoad = onLap(carRoad + carSpeed * dt);
+
+  // Obie osie jadą po trasie, więc nadwozie skręca płynnie
+  const half = carWheelBase / 2;
+  carTrack.getPoint(onLap(carRoad + half) / CAR_LAP, carFront);
+  carTrack.getPoint(onLap(carRoad - half) / CAR_LAP, carRear);
+  const heading = Math.atan2(carFront.x - carRear.x, carFront.z - carRear.z);
+  const bend = roadAngle(carRoad + half) - roadAngle(carRoad - half);
+  const curve = Math.atan2(Math.sin(bend), Math.cos(bend)) / carWheelBase; // jak ciasno skręca, + = w lewo
+
+  // Drift działa jak sprężyna: tył ucieka na zewnątrz, a na wyjściu auto
+  // lekko zakołysze w drugą stronę i się prostuje
+  const fullSlip = degToRad(DRIFT_ANGLE);
+  const sliding = corner?.drift && progress > 0.08 && progress < 0.72;
+  const slipGoal = sliding ? fullSlip * corner.turn : 0;
+  const spring = sliding ? 3.6 : 2.7; // powrót jest wolniejszy niż wejście w drift
+  const damping = sliding ? 1 : DRIFT_SWAY;
+  carSlipSpeed += (spring * spring * (slipGoal - carSlip) - 2 * damping * spring * carSlipSpeed) * dt;
+  carSlip += carSlipSpeed * dt;
+  const turn = Math.sign(curve) || 1;
+  const drift = fullSlip ? clamp((carSlip * turn) / fullSlip, 0, 1) : 0;
+
+  // Zarzuca tyłem, przód zostaje na trasie
+  const swing = Math.sin(carSlip) * half;
+  carGroup.rotation.y = heading + carSlip;
+  carGroup.position.set(
+    (carFront.x + carRear.x) / 2 - Math.cos(heading) * swing,
+    0,
+    (carFront.z + carRear.z) / 2 + Math.sin(heading) * swing
+  );
+  carVelocity.set(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(carSpeed);
+
+  // Nadwozie: przechył na zewnątrz zakrętu, przysiad przy gazie, nurkowanie przy hamowaniu
+  carRoll = damp(carRoll, clamp(carSpeed ** 2 * curve * 0.006 + carSlipSpeed * 0.025, -0.09, 0.09), 6, dt);
+  carPitch = damp(carPitch, clamp(-carPush * 0.004, -0.03, 0.04), 6, dt);
+  carBody.rotation.set(carPitch, 0, carRoll);
+
+  // Koła: przednie skręcają w tę samą stronę co auto, tylne w drifcie buksują
+  const steerGoal = Math.atan(carWheelBase * curve) * (1 + 0.35 * drift);
+  carSteer = damp(carSteer, clamp(steerGoal, -0.6, 0.6), 7, dt);
+  for (const { steer, spin, front } of carWheels) {
+    if (front) steer.rotation.y = carSteer;
+    spin.rotation.x += (carSpeed / carWheelRadius) * (front ? 1 : 1 + drift) * dt;
+  }
+
+  updateCarLights(dt);
+
+  // Dym
+  if (drift > 0.3 && SMOKE_AMOUNT > 0 && !carRehearsal) {
+    carGroup.updateMatrixWorld(true);
+    smokeTimer += dt * 36 * SMOKE_AMOUNT * drift;
+    for (; smokeTimer >= 1; smokeTimer--) addSmoke(drift);
+  }
+}
+
+// ---------- Ślady opon i wytarta podłoga w miejscach driftu ----------
+// Przy wczytaniu Golf przejeżdża trasę "na próbę" i po torze jego kół
+// rysowane są ślady z kilku przejazdów. Zmiana trasy lub driftu sama je przesunie.
+const MARK_PASSES = 4; // z ilu przejazdów są ślady
+
+function rehearseLap() {
+  const samples = [];
+  const start = carRoad;
+  carRehearsal = true;
+  let driven = 0;
+  for (let i = 0; i < 12000 && driven < CAR_LAP * 2; i++) {
+    const before = carRoad;
+    updateCar(1 / 60);
+    driven += onLap(carRoad - before);
+    if (driven < CAR_LAP) continue; // pierwsze okrążenie to rozpędzanie się z miejsca
+    const heading = carGroup.rotation.y - carSlip;
+    const swing = Math.sin(carSlip) * carWheelBase / 2;
+    samples.push({
+      road: carRoad,
+      heading,
+      slip: carSlip,
+      x: carGroup.position.x + Math.cos(heading) * swing, // punkt na trasie, bez zarzucenia
+      z: carGroup.position.z - Math.sin(heading) * swing,
+    });
+  }
+  carRehearsal = false;
+  carRoad = start;
+  carSpeed = carPush = carSlip = carSlipSpeed = carSteer = carRoll = carPitch = carBrakeGlow = 0;
+  carBraking = false;
+  return samples;
+}
+
+function markMaterial(color, tire) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+    uniforms: { color: { value: new THREE.Color(color) } },
+    vertexShader: `
+      attribute vec4 mark; // w poprzek (-1..1), wzdłuż, siła, ziarno
+      varying vec4 vMark;
+      void main() {
+        vMark = mark;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 color;
+      varying vec4 vMark;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+                   mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      void main() {
+        float u = vMark.x, along = vMark.y, seed = vMark.w * 57.0;
+        float patches = smoothstep(0.2, 0.7, noise(vec2(along * 0.4, seed)));      // miejscami bardziej starte
+        float streaks = noise(vec2(u * 6.0 + seed, along * 0.3));                  // smugi wzdłuż śladu
+        ${tire ? `
+        float edge = smoothstep(1.0, 0.6, abs(u) + (noise(vec2(along * 2.0, seed + 9.0)) - 0.5) * 0.35);
+        float groove = 1.0 - 0.35 * smoothstep(0.16, 0.0, abs(abs(u) - 0.35));     // rowki bieżnika
+        float a = edge * groove * mix(0.45, 1.0, streaks) * mix(0.4, 1.0, patches);
+        ` : `
+        float grain = noise(vec2(u * 26.0 + seed, along * 0.7));                   // drobne rysy
+        float edge = smoothstep(1.0, 0.2, abs(u));
+        float a = edge * mix(0.35, 1.0, patches) * mix(0.3, 1.0, grain * streaks * 1.6);
+        `}
+        gl_FragColor = vec4(color, clamp(a * vMark.z, 0.0, 0.92));
+      }`,
+  });
+}
+
+// Wstęga leżąca na podłodze; points: { x, z, width, power }
+function addRibbon(data, points, seed) {
+  let along = 0;
+  points.forEach((p, i) => {
+    const a = points[Math.max(i - 1, 0)];
+    const b = points[Math.min(i + 1, points.length - 1)];
+    const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const nx = -(b.z - a.z) / length;
+    const nz = (b.x - a.x) / length;
+    if (i) along += Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z);
+    for (const side of [-1, 1]) {
+      data.position.push(p.x + nx * side * p.width / 2, 0.01, p.z + nz * side * p.width / 2);
+      data.mark.push(side, along, p.power, seed);
+    }
+    if (i) {
+      const n = data.position.length / 3;
+      data.index.push(n - 4, n - 3, n - 2, n - 3, n - 1, n - 2);
+    }
+  });
+}
+
+function addMarkMesh(data, material, order) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(data.position, 3));
+  geo.setAttribute('mark', new THREE.Float32BufferAttribute(data.mark, 4));
+  geo.setIndex(data.index);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.renderOrder = order;
+  scene.add(mesh);
+}
+
+function addTireMarks() {
+  const { smoothstep, randFloat, randFloatSpread } = THREE.MathUtils;
+  const lap = rehearseLap();
+  const fullSlip = THREE.MathUtils.degToRad(DRIFT_ANGLE) || 1;
+  const empty = () => ({ position: [], mark: [], index: [] });
+  const tires = empty();
+  const worn = empty();
+
+  // Ślad jest tylko tam, gdzie auto naprawdę sunie bokiem: 0 = jedzie prosto, 1 = pełny drift
+  const slideAt = (slip) => smoothstep(Math.abs(slip) / fullSlip, 0.3, 0.85);
+
+  for (const corner of carCorners) {
+    if (!corner.drift) continue; // zwykłe zakręty zostają czyste
+    const before = 2;
+    const after = 6;
+    const total = before + corner.length + after;
+    const part = [];
+    for (const s of lap) {
+      const at = onLap(s.road - corner.start + before);
+      if (at < total) part.push({ ...s, at });
+    }
+    part.sort((a, b) => a.at - b.at);
+    const path = part.filter((s, i) => i % 3 === 0);
+
+    // Szeroki, lekko wytarty pas podłogi
+    addRibbon(worn, path.map((s) => ({
+      x: s.x - Math.cos(s.heading) * Math.sin(s.slip) * 2,
+      z: s.z + Math.sin(s.heading) * Math.sin(s.slip) * 2,
+      width: 7.5 + 4 * Math.abs(Math.sin(s.slip)),
+      power: 0.16 * TIRE_MARKS * slideAt(s.slip),
+    })), Math.random());
+
+    for (let pass = 0; pass < MARK_PASSES; pass++) {
+      // Pierwszy przejazd idealnie po torze Golfa, kolejne trochę obok
+      const offset = pass ? randFloatSpread(1.8) : 0;
+      const drift = pass ? randFloat(0.7, 1.2) : 1;
+      const strength = pass ? randFloat(0.3, 0.8) : 0.9;
+      for (const { steer, front } of carWheels) {
+        const seed = Math.random();
+        addRibbon(tires, path.map((s) => {
+          const slip = s.slip * drift;
+          const angle = s.heading + slip;
+          const swing = Math.sin(slip) * carWheelBase / 2 + offset;
+          const cx = s.x - Math.cos(s.heading) * swing;
+          const cz = s.z + Math.sin(s.heading) * swing;
+          const { x, z } = steer.position;
+          const power = (front ? 0.22 : 0.8) * slideAt(s.slip); // najmocniej trą tylne opony
+          return {
+            x: cx + Math.cos(angle) * x + Math.sin(angle) * z,
+            z: cz - Math.sin(angle) * x + Math.cos(angle) * z,
+            width: 0.5 * (1 + (front ? 0.4 : 0.9) * Math.sin(Math.abs(slip))),
+            power: power * strength * TIRE_MARKS,
+          };
+        }), seed);
+      }
+    }
+  }
+  addMarkMesh(worn, markMaterial(0x8d857a, false), 1);
+  addMarkMesh(tires, markMaterial(0x050505, true), 2);
 }
 
 // ---------- Magiczny miecz: trzymak, aura, iskry ----------
@@ -892,9 +1483,10 @@ screenshots.forEach((s, i) => {
 const certificates = [
   { file: 'certyfikat.jpg' },
   { file: 'certyfikat2.jpg' },
+  { file: 'certyfikat3.jpg' },
 ];
 const CERT_TARGET_WIDTH = 75; // szerokość certyfikatu w scenie
-const CERT_SPACING = 95;
+const CERT_SPACING = 98; // tyle samo co zrzuty ekranu, żeby kolumny były równo
 const CERT_Y = 30; // niżej niż napis (który jest na y=40)
 const CERT_Z = -180; // ta sama głębokość co napis i zrzuty ekranu
 
@@ -1011,10 +1603,14 @@ function focusOn(i) {
   current = i;
   goalTarget.set(g.position.x, MODEL_SIZE * 0.35, g.position.z);
   goalPos.set(g.position.x + MODEL_SIZE * 0.35, MODEL_SIZE * 0.5, g.position.z + MODEL_SIZE * 1.1);
+  if (g.rotation.y) { // obrócony model: kamera podlatuje dokładnie od przodu
+    goalPos.x = g.position.x + Math.sin(g.rotation.y) * MODEL_SIZE * 1.15;
+    goalPos.z = g.position.z + Math.cos(g.rotation.y) * MODEL_SIZE * 1.15;
+  }
   flying = true;
   panel.innerHTML = `<h2>${g.userData.project.title}</h2>
                      <p>${g.userData.project.desc}</p>`;
-  panel.style.opacity = 1;
+  panel.style.opacity = g.userData.project.title || g.userData.project.desc ? 1 : 0; // bez tekstu nie ma ramki
 }
 
 controls.addEventListener('start', () => { flying = false; });
@@ -1062,6 +1658,8 @@ renderer.setAnimationLoop(() => {
   animateWater(now);
   updatePlane(now, dt);
   updateBullets(dt);
+  updateCar(dt);
+  updateSmoke(dt);
   updateSword(now);
   glowTime.value = now;
   stars.rotation.y += dt * 0.001; // ledwo widoczny ruch gwiazd
@@ -1109,38 +1707,15 @@ function showVolume() {
 showMusicState(false);
 showVolume();
 
-// Efekty dźwiękowe: strzały liczone w kodzie, aura miecza z pliku.
+// Efekt dźwiękowy: aura miecza z pliku.
 // Przeglądarka pozwala na dźwięk dopiero po pierwszym kliknięciu lub klawiszu.
 let sfx = null;
-let shotBuffer = null;
 let magicGain = null;
 
 function initSound() {
   if (sfx) return;
   sfx = new AudioContext();
   initMagicSound();
-
-  // Strzał: krótki szum, gra także bez muzyki, po pierwszym kliknięciu
-  const length = Math.floor(sfx.sampleRate * 0.12);
-  shotBuffer = sfx.createBuffer(1, length, sfx.sampleRate);
-  const data = shotBuffer.getChannelData(0);
-  for (let i = 0; i < length; i++) {
-    data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4;
-  }
-}
-
-function playShot() {
-  if (!sfx) return;
-  const src = sfx.createBufferSource();
-  src.buffer = shotBuffer;
-  src.playbackRate.value = THREE.MathUtils.randFloat(0.85, 1.1);
-  const filter = sfx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = 1400;
-  const gain = sfx.createGain();
-  gain.gain.value = volume * SHOT_VOLUME;
-  src.connect(filter).connect(gain).connect(sfx.destination);
-  src.start();
 }
 
 // Tutaj dźwięk aury 
