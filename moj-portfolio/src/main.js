@@ -313,6 +313,21 @@ uiStyle.textContent = `
   }
   .model-panel h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; font-weight: 600; }
   .model-panel p { margin: 0; color: var(--ui-muted); }
+  /* Opis gry: kim byłem ma się rzucać w oczy */
+  .model-panel .role {
+    margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--ui-line);
+    color: #ffc678; font-size: 25px; line-height: 1.2; font-weight: 700;
+  }
+  .model-panel .role.second { margin-top: 5px; padding-top: 0; border-top: 0; font-size: 18px; font-weight: 600; }
+  .model-panel a {
+    pointer-events: auto; color: inherit; padding: 6px 0;
+    text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+    transition: color .2s;
+  }
+  .model-panel a:hover { color: #fff; text-decoration-thickness: 2px; }
+  .model-panel a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .model-panel .dates { margin-top: 6px; font-size: 17px; font-weight: 500; }
+  .model-panel .dates + p { margin-top: 12px; }
 
   /* Muzyka: bez tła i ramki, przygaszona, rozjaśnia się po najechaniu */
   .music-panel {
@@ -1214,7 +1229,7 @@ function addTireMarks() {
   addMarkMesh(tires, markMaterial(0x050505, true), 2);
 }
 
-// ---------- Magiczny miecz: trzymak, aura, iskry ----------
+// ---------- Magiczny miecz: trzymak i aura ----------
 const SWORD_FILE = 'Miecz.glb';
 
 // ------ Ustawienia miecza (zmieniaj śmiało) ------
@@ -1224,7 +1239,6 @@ const AURA_SIZE = 0.38;      // grubość aury
 const AURA_POWER = 1;        // siła aury
 const AURA_DEEP = 0x1e62ff;  // kolor aury na zewnątrz
 const AURA_LIGHT = 0x8fdcff; // kolor aury przy ostrzu
-const SPARKS = 70;           // liczba iskier
 const MAGIC_NEAR = 12;       // bliżej niż tyle: pełny efekt i dźwięk
 const MAGIC_FAR = 30;        // dalej niż tyle: cisza
 const MAGIC_VOLUME = 0.5;    // głośność dźwięku aury względem suwaka
@@ -1238,7 +1252,6 @@ const auraUniforms = {
   size: { value: AURA_SIZE },
   deep: { value: new THREE.Color(AURA_DEEP) },
   light: { value: new THREE.Color(AURA_LIGHT) },
-  pixels: { value: innerHeight * renderer.getPixelRatio() },
 };
 let swordPivot = null;
 let swordLight = null;
@@ -1265,7 +1278,6 @@ function setupSword(model) {
 
   buildStand(model, { cx, cz, top, half, gripY, tilt });
   buildAura(sword);
-  buildSparks(model);
 
   swordLight = new THREE.PointLight(0x4a9bff, 0, 16, 1.6);
   swordLight.position.set(cx - 0.8, 1.5, cz + 0.7);
@@ -1365,53 +1377,6 @@ function buildAura(sword) {
   }
 }
 
-// Iskry: unoszą się z ostrza i gasną (cały ruch liczy karta graficzna)
-function buildSparks(model) {
-  swordPivot.updateMatrix();
-  const pos = [], seed = [];
-  for (let i = 0; i < SPARKS; i++) {
-    const v = new THREE.Vector3(
-      THREE.MathUtils.randFloatSpread(0.12),
-      THREE.MathUtils.randFloat(-1.8, 0),
-      THREE.MathUtils.randFloatSpread(0.12)
-    ).applyMatrix4(swordPivot.matrix);
-    pos.push(v.x, v.y, v.z);
-    seed.push(Math.random());
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
-
-  const sparks = new THREE.Points(geo, new THREE.ShaderMaterial({
-    uniforms: auraUniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: `
-      attribute float seed; uniform float time, pixels; varying float vFade;
-      void main() {
-        float life = fract(time * (0.18 + seed * 0.2) + seed * 13.0);
-        vec3 p = position;
-        p.y += life * 0.9;
-        p.x += sin(time * 1.3 + seed * 40.0) * 0.07 * life;
-        p.z += cos(time * 1.1 + seed * 60.0) * 0.07 * life;
-        vFade = sin(life * 3.1416) * (0.6 + 0.4 * sin(time * 9.0 + seed * 90.0));
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = (0.14 + seed * 0.16) * pixels / -mv.z;
-      }`,
-    fragmentShader: `
-      uniform vec3 light; uniform float power; varying float vFade;
-      void main() {
-        float d = length(gl_PointCoord - 0.5) * 2.0;
-        gl_FragColor = vec4(light, pow(max(1.0 - d, 0.0), 2.5) * vFade * power);
-      }`,
-  }));
-  sparks.frustumCulled = false;
-  sparks.raycast = () => {};
-  model.add(sparks);
-}
-
 function updateSword(t) {
   if (!swordPivot) return;
   swordPivot.getWorldPosition(swordCenter);
@@ -1427,70 +1392,175 @@ function updateSword(t) {
 }
 
 // ---------- Odległy napis w tle ----------
+const NAME_TEXT = 'Your new Excalibur for your team';
+const NAME_SIZE = 168;               // wielkość liter
+const NAME_COLOR = '#dfe3ee';        // kolor liter
+const NAME_OUTLINE = '#02040c';      // ciemny obrys, dzięki któremu krawędzie są ostre
+const NAME_OUTLINE_WIDTH = 16;       // grubość obrysu
+
 const nameCanvas = document.createElement('canvas');
-nameCanvas.width = 2048;
+nameCanvas.width = 4096; // duża rozdzielczość = ostre krawędzie
 nameCanvas.height = 512;
 const nctx = nameCanvas.getContext('2d');
 nctx.textAlign = 'center';
 nctx.textBaseline = 'middle';
-nctx.fillStyle = 'rgba(175, 175, 192, 0.87)';
-
-const nameText = 'Szymon Półtorak - your new Excalibur for your team';
-let fontSize = 140;
-do {
-  fontSize -= 4;
-  nctx.font = `bold ${fontSize}px system-ui, sans-serif`;
-} while (nctx.measureText(nameText).width > nameCanvas.width * .92 && fontSize > 20);
-
-nctx.fillText(nameText, nameCanvas.width / 2, nameCanvas.height / 2);
+nctx.lineJoin = 'round';
+let nameSize = NAME_SIZE;
+do { // za długi tekst sam się zmniejszy
+  nctx.font = `bold ${nameSize}px system-ui, sans-serif`;
+  nameSize -= 4;
+} while (nctx.measureText(NAME_TEXT).width > nameCanvas.width * 0.96 && nameSize > 20);
+nctx.strokeStyle = NAME_OUTLINE;
+nctx.lineWidth = NAME_OUTLINE_WIDTH;
+nctx.strokeText(NAME_TEXT, nameCanvas.width / 2, nameCanvas.height / 2);
+nctx.fillStyle = NAME_COLOR;
+nctx.fillText(NAME_TEXT, nameCanvas.width / 2, nameCanvas.height / 2);
 
 const nameTexture = new THREE.CanvasTexture(nameCanvas);
+nameTexture.colorSpace = THREE.SRGBColorSpace;
+nameTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 const namePlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(260, 65),
-  new THREE.MeshBasicMaterial({ map: nameTexture, transparent: true, depthWrite: false })
+  new THREE.PlaneGeometry(260, 32.5),
+  new THREE.MeshBasicMaterial({ map: nameTexture, transparent: true, depthWrite: false, fog: false }) // bez mgły, żeby nie bladł
 );
 namePlane.position.set(0, 65, -180); // daleko za wodą, wysoko
 
 scene.add(namePlane);
-// ---------- Zrzuty ekranu gier (nad napisem z imieniem) ----------
+// ---------- Stosiki zdjęć: gry QA (nad napisem) i certyfikaty (pod napisem) ----------
+// Klik w stosik rozkłada zdjęcia i przybliża kamerę, klik w zdjęcie pokazuje jego opis.
+// TUTAJ WPISUJE TEKSTY. Każda linijka jest nieobowiązkowa:
+//   role = kim byłem (duże, złote), role2 = druga rola, link = adres, który otwiera klik w role2,
+//   dates = lata, desc = dopisek na dole
 const screenshots = [
-  { file: 'cod6.jpg' },
-  { file: 'light.jpg' },
-  { file: 'mw3.jpg' },
+  {
+    file: 'cod6.jpg', title: 'Call of Duty: Black Ops 6',
+    role: 'QA Assistant Team Leader',
+    dates: '2023 – 2024',
+    desc: 'With post-release support afterwards',
+  },
+  {
+    file: 'light.jpg', title: '007 First Light',
+    role: 'Senior Game QA Tester',
+    role2: 'Mission Owner of the final chapter',
+    dates: '2025 – 2026',
+    desc: 'With post-release support afterwards',
+  },
+  {
+    file: 'mw3.jpg', title: 'Call of Duty: Modern Warfare III',
+    role: 'QA Assistant Team Leader',
+    dates: '2023',
+    desc: 'With post-release support afterwards',
+  },
+  {
+    file: 'lethal.jpg', title: 'Lethal Company',
+    role: 'Mod Creator',
+    role2: 'Cruiser GT, my own published mod',
+    link: 'https://thunderstore.io/c/lethal-company/p/MeOnly/Cruiser_GT/', // robi z role2 klikalny link
+    dates: 'December 2026',
+    desc: 'Personal project: my real car turned into a drivable in-game vehicle',
+  },
 ];
-const SCREENSHOT_WIDTH = 65;
-const SCREENSHOT_HEIGHT = 35.5; // proporcja 16:9, dostosuj jeśli inna
-const SCREENSHOT_SPACING = 98;
-const SCREENSHOT_Y =95; // wyżej niż napis z imieniem (który jest na y=40)
-const SCREENSHOT_Z = -180; // ta sama głębokość co napis
+const certificates = [
+  { file: 'certyfikat.jpg', title: 'Creating 3D models for games – Blender', dates: 'Skvot, October 2026' },
+  { file: 'certyfikat2.jpg', title: 'Narrative Designer', dates: 'Skvot, April 2024' },
+  { file: 'certyfikat3.jpg', title: 'Complete Blender Creator: 3D Modelling', dates: 'Udemy, December 2026' },
+];
 
-screenshots.forEach((s, i) => {
-  new THREE.TextureLoader().load(`/images/${s.file}`, (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const plane = new THREE.Mesh(
-      new THREE.PlaneGeometry(SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT),
-      new THREE.MeshBasicMaterial({ map: tex })
-    );
-    plane.position.set(
-      (i - (screenshots.length - 1) / 2) * SCREENSHOT_SPACING,
-      SCREENSHOT_Y,
-      SCREENSHOT_Z
-    );
-    scene.add(plane);
+// Ustawienia stosików (zmieniaj śmiało)
+const gamesStack = {
+  items: screenshots,
+  width: 65, height: 35.5, // rozmiar zdjęcia w scenie
+  y: 95,          // wysokość nad wodą
+  stackX: 22,     // o ile kolejne zdjęcie wystaje w prawo
+  stackY: 1.8,    // o ile kolejne zdjęcie wystaje w dół
+  spacing: 72,    // odstęp po rozłożeniu
+  spacingY: 40,   // odstęp po rozłożeniu na telefonie (tam są jedno pod drugim)
+  closeUp: 0.62,  // jaką część wysokości okna zajmuje zdjęcie w zbliżeniu
+  glowStacked: 0, // poświata na stosiku (0 = brak, 1 = pełna)
+  glowOpen: 1,    // poświata po rozłożeniu
+};
+const certsStack = {
+  items: certificates,
+  width: 75, height: 53,
+  y: 30,
+  stackX: 26,
+  stackY: 1.4,
+  spacing: 88,
+  spacingY: 60,
+  closeUp: 0.64,
+  glowStacked: 0.6,
+  glowOpen: 1,
+};
+const STACK_Z = -180;    // ta sama głębokość co napis
+const STACK_HOVER = 1.15; // jak bardzo stosik się rozchyla po najechaniu myszką
+const STACK_PHONE = 0.55; // na telefonie stosik jest ciaśniejszy, żeby zmieścił się w oknie
+const STACK_SPEED = 6;   // tempo rozkładania
+const CARD_FRAME = 0.35; // grubość jasnej ramki, żeby zdjęcia się nie zlewały
+
+const stacks = [gamesStack, certsStack];
+let openStack = null;  // który stosik jest rozłożony
+let hoverStack = null; // nad którym stosikiem jest myszka
+let currentCard = -1;  // które zdjęcie jest w zbliżeniu
+const isPhone = () => camera.aspect < 1; // okno wyższe niż szersze
+
+// Gdzie ma być zdjęcie nr i
+function cardSpot(stack, i, out) {
+  const last = stack.items.length - 1;
+  if (stack === openStack && isPhone()) return out.set(0, stack.y + (last - i) * stack.spacingY, STACK_Z);
+  if (stack === openStack) return out.set((i - last / 2) * stack.spacing, stack.y, STACK_Z);
+  const spread = (stack === hoverStack ? STACK_HOVER : 1) * (isPhone() ? STACK_PHONE : 1);
+  return out.set((i - last / 2) * stack.stackX * spread, stack.y - i * stack.stackY, STACK_Z - i * 0.6);
+}
+
+stacks.forEach((stack) => {
+  stack.cards = stack.items.map((item, i) => {
+    const card = new THREE.Group();
+    card.userData.card = i;
+    card.userData.stack = stack;
+    cardSpot(stack, i, card.position);
+    scene.add(card);
+
+    new THREE.TextureLoader().load(`/images/${item.file}`, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); // maksymalna ostrość tekstu
+      // Certyfikaty mają prawdziwe proporcje obrazka, żeby tekst się nie rozciągnął
+      const height = stack === certsStack ? stack.width * tex.image.height / tex.image.width : stack.height;
+
+      const frame = new THREE.Mesh(
+        new THREE.PlaneGeometry(stack.width + CARD_FRAME * 2, height + CARD_FRAME * 2),
+        new THREE.MeshBasicMaterial({ color: 0x9aa3b5 })
+      );
+      frame.position.z = -0.2;
+      const photo = new THREE.Mesh(
+        new THREE.PlaneGeometry(stack.width, height),
+        new THREE.MeshBasicMaterial({ map: tex })
+      );
+      card.add(frame, photo);
+
+      const glow = addGlow(new THREE.Vector3(0, 0, -3), stack.width, height, i * 2.6, card); // za całym stosikiem
+      glow.raycast = () => {}; // poświata nie łapie kliknięć
+      card.userData.glow = glow.material.uniforms.strength;
+      card.userData.glow.value = stack.glowStacked;
+    });
+    return card;
   });
 });
-// ---------- Certyfikaty (pod napisem z imieniem) ----------
-const certificates = [
-  { file: 'certyfikat.jpg' },
-  { file: 'certyfikat2.jpg' },
-  { file: 'certyfikat3.jpg' },
-];
-const CERT_TARGET_WIDTH = 75; // szerokość certyfikatu w scenie
-const CERT_SPACING = 98; // tyle samo co zrzuty ekranu, żeby kolumny były równo
-const CERT_Y = 30; // niżej niż napis (który jest na y=40)
-const CERT_Z = -180; // ta sama głębokość co napis i zrzuty ekranu
 
-// ------ Ustawienia złotych promieni za certyfikatami (zmieniaj śmiało) ------
+const cardGoal = new THREE.Vector3();
+function updateCards(dt) {
+  const k = 1 - Math.exp(-dt * STACK_SPEED);
+  stacks.forEach((stack) => stack.cards.forEach((card, i) => {
+    card.position.lerp(cardSpot(stack, i, cardGoal), k);
+    card.visible = !(isPhone() && openStack && openStack !== stack); // na telefonie drugi stosik nie zasłania
+    const glow = card.userData.glow;
+    if (glow) glow.value += ((stack === openStack ? stack.glowOpen : stack.glowStacked) - glow.value) * k * 0.5;
+  }));
+  // Napis znika, gdy wchodziłby na zdjęcia albo pod opis
+  const hideName = currentCard >= 0 || (isPhone() && openStack);
+  namePlane.material.opacity += ((hideName ? 0 : 1) - namePlane.material.opacity) * k;
+}
+
+// ------ Ustawienia złotych promieni za zdjęciami (zmieniaj śmiało) ------
 const GLOW_COLOR = 0xffbc65; // złoto wyciągnięte ze zdjęcia First Light
 const GLOW_POWER = 0.2;      // siła promieni
 const GLOW_SIZE = 32;        // jak daleko sięgają
@@ -1499,7 +1569,7 @@ const GLOW_SPEED = 1.5;      // tempo pulsowania
 const GLOW_PULSE = 0.45;     // jak mocno pulsują (0 = świecą stale)
 const glowTime = { value: 0 };
 
-function addGlow(position, width, height, phase) {
+function addGlow(position, width, height, phase, parent = scene) {
   const glow = new THREE.Mesh(
     new THREE.PlaneGeometry(width + GLOW_SIZE * 2, height + GLOW_SIZE * 2),
     new THREE.ShaderMaterial({
@@ -1510,6 +1580,7 @@ function addGlow(position, width, height, phase) {
         time: glowTime,
         color: { value: new THREE.Color().setHex(GLOW_COLOR, THREE.LinearSRGBColorSpace) },
         phase: { value: phase },
+        strength: { value: 1 },
         photo: { value: new THREE.Vector2(width / 2, height / 2) },
       },
       vertexShader: `
@@ -1519,7 +1590,7 @@ function addGlow(position, width, height, phase) {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: `
-        uniform float time, phase; uniform vec3 color; uniform vec2 photo; varying vec2 vPos;
+        uniform float time, phase, strength; uniform vec3 color; uniform vec2 photo; varying vec2 vPos;
         float hash(vec3 p) {
           p = fract(p * 0.3183 + 0.1); p *= 17.0;
           return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
@@ -1548,39 +1619,14 @@ function addGlow(position, width, height, phase) {
           float beam = exp(-d * mix(3.8, 2.3, pulse)) * rays;                 // promienie, dłuższe przy każdym pulsie
           float fade = mix(exp(-d * 3.0), soft + beam, ${GLOW_RAYS.toFixed(2)}) * (1.0 - smoothstep(0.45, 1.0, d));
           float power = ${GLOW_POWER.toFixed(2)} * (1.0 - ${GLOW_PULSE.toFixed(2)} * (1.0 - pulse));
-          gl_FragColor = vec4(color, fade * power);
+          gl_FragColor = vec4(color, fade * power * strength);
         }`,
     })
   );
   glow.position.copy(position);
-  glow.position.z -= 0.5; // tuż za certyfikatem
-  scene.add(glow);
+  parent.add(glow);
+  return glow;
 }
-
-certificates.forEach((c, i) => {
-  new THREE.TextureLoader().load(`/images/${c.file}`, (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); // maksymalna ostrość tekstu
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-
-    // Prawdziwe proporcje obrazka, żeby tekst się nie rozciągnął
-    const aspect = tex.image.width / tex.image.height;
-    const width = CERT_TARGET_WIDTH;
-    const height = width / aspect;
-
-    const plane = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, height),
-      new THREE.MeshBasicMaterial({ map: tex })
-    );
-    plane.position.set(
-      (i - (certificates.length - 1) / 2) * CERT_SPACING,
-      CERT_Y,
-      CERT_Z
-    );
-    scene.add(plane);
-    addGlow(plane.position, width, height, i * 2.6);
-  });
-});
 
 // ---------- Płynny przelot kamery ----------
 const goalPos = new THREE.Vector3();
@@ -1588,19 +1634,27 @@ const goalTarget = new THREE.Vector3();
 let flying = false;
 let current = -1;
 
+function showPanel(visible) {
+  panel.style.opacity = visible ? 1 : 0;
+  panel.inert = !visible; // w schowanym panelu nie da się kliknąć linku
+}
+
 function showOverview() {
   current = -1;
+  currentCard = -1;
   const width = Math.max(projects.length * SPACING, 80);
   goalPos.set(0, width * 0.2, width * 0.9);
   goalTarget.set(0, MODEL_SIZE * 0.8, 0);
   flying = true;
-  panel.style.opacity = 0;
+  showPanel(false);
 }
 
 function focusOn(i) {
   const g = groups[i];
   if (!g) return;
   current = i;
+  currentCard = -1;
+  openStack = null; // oglądamy model, więc zdjęcia wracają na stosik
   goalTarget.set(g.position.x, MODEL_SIZE * 0.35, g.position.z);
   goalPos.set(g.position.x + MODEL_SIZE * 0.35, MODEL_SIZE * 0.5, g.position.z + MODEL_SIZE * 1.1);
   if (g.rotation.y) { // obrócony model: kamera podlatuje dokładnie od przodu
@@ -1610,7 +1664,60 @@ function focusOn(i) {
   flying = true;
   panel.innerHTML = `<h2>${g.userData.project.title}</h2>
                      <p>${g.userData.project.desc}</p>`;
-  panel.style.opacity = g.userData.project.title || g.userData.project.desc ? 1 : 0; // bez tekstu nie ma ramki
+  showPanel(g.userData.project.title || g.userData.project.desc); // bez tekstu nie ma ramki
+}
+
+// Przelot przed zdjęcia: (x, y) to punkt na środku ekranu, distance to odległość od zdjęć
+function flyToCards(x, y, distance) {
+  goalPos.set(x, y + distance * 0.03, STACK_Z + distance);
+  const ahead = Math.min(distance, 100); // punkt obrotu kamery bliżej niż zdjęcia, bo controls.maxDistance to 130
+  goalTarget.set(x, goalPos.y - ahead * 0.03, goalPos.z - ahead);
+  flying = true;
+}
+// Z jakiej odległości prostokąt width x height zajmie podaną część okna
+function fitDistance(width, height, partX, partY) {
+  const view = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); // ile sceny widać z odległości 1
+  return Math.max(height / partY / view, width / partX / (view * camera.aspect));
+}
+
+// Cały rozłożony stosik na środku ekranu
+function showStack(stack) {
+  current = -1;
+  currentCard = -1;
+  openStack = stack;
+  const last = stack.items.length - 1;
+  if (isPhone()) {
+    const distance = fitDistance(stack.width, last * stack.spacingY + stack.height, 0.9, 0.7);
+    flyToCards(0, stack.y + last * stack.spacingY / 2, distance);
+  } else {
+    flyToCards(0, stack.y, fitDistance(last * stack.spacing + stack.width, stack.height, 0.92, 0.6));
+  }
+  showPanel(false);
+}
+
+// Zdjęcia wracają na stosik, kamera do całej sceny
+function closeStack() {
+  openStack = null;
+  showOverview();
+}
+
+// Zbliżenie na jedno zdjęcie z opisem
+function focusCard(stack, i) {
+  current = -1;
+  currentCard = i;
+  openStack = stack;
+  const spot = cardSpot(stack, i, new THREE.Vector3());
+  const distance = fitDistance(stack.width, stack.height, 0.92, stack.closeUp);
+  flyToCards(spot.x, spot.y - distance * 0.06, distance); // zdjęcie trochę wyżej, na dole miejsce na opis
+  const { title, role, role2, link, dates, desc } = stack.items[i];
+  panel.innerHTML = `
+    <h2>${title}</h2>
+    ${role ? `<div class="role">${role}</div>` : ''}
+    ${role2 ? `<div class="role second">${link
+      ? `<a href="${link}" target="_blank" rel="noopener">${role2}&nbsp;↗</a>` : role2}</div>` : ''}
+    ${dates ? `<div class="dates">${dates}</div>` : ''}
+    ${desc ? `<p>${desc}</p>` : ''}`;
+  showPanel(true);
 }
 
 controls.addEventListener('start', () => { flying = false; });
@@ -1619,6 +1726,7 @@ showOverview();
 camera.position.copy(goalPos).add(new THREE.Vector3(0, 6, 10)); // wlot na starcie
 
 // ---------- Klikanie w modele ----------
+const visibleCards = () => stacks.flatMap((stack) => stack.cards).filter((card) => card.visible);
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let downX = 0, downY = 0;
@@ -1628,17 +1736,42 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // to było przeciąganie
   pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-const hits = raycaster.intersectObjects(groups.filter(Boolean), true);
-if (!hits.length) return;
-let obj = hits[0].object;
-while (obj && obj.userData.index === undefined) obj = obj.parent;
-if (obj) focusOn(obj.userData.index);
+  const hits = raycaster.intersectObjects([...groups.filter(Boolean), ...visibleCards()], true);
+  if (!hits.length) { // klik obok
+    if (currentCard >= 0) showStack(openStack); // ze zbliżenia wracamy do wszystkich zdjęć
+    else if (openStack) closeStack();           // a od zdjęć do całej sceny
+    return;
+  }
+  let obj = hits[0].object;
+  while (obj && obj.userData.index === undefined && obj.userData.card === undefined) obj = obj.parent;
+  if (!obj) return;
+  if (obj.userData.card === undefined) focusOn(obj.userData.index);
+  else if (obj.userData.stack === openStack) focusCard(openStack, obj.userData.card);
+  else showStack(obj.userData.stack);
+});
+// Myszka nad zdjęciami: łapka, a stosik lekko się rozchyla
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || e.buttons) return;
+  pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  let hit = raycaster.intersectObjects(visibleCards(), true)[0]?.object;
+  while (hit && !hit.userData.stack) hit = hit.parent;
+  hoverStack = hit ? hit.userData.stack : null;
+  renderer.domElement.style.cursor = hoverStack ? 'pointer' : '';
 });
 // ---------- Klawiatura ----------
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') showOverview();
-  if (e.key === 'ArrowRight') focusOn((current + 1) % projects.length);
-  if (e.key === 'ArrowLeft') focusOn((current - 1 + projects.length) % projects.length);
+  if (e.key === 'Escape') {
+    if (currentCard >= 0) showStack(openStack); // pierwszy Esc wraca do wszystkich zdjęć, drugi składa stosik
+    else closeStack();
+  }
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!step) return;
+  const count = openStack ? openStack.items.length : 0;
+  if (currentCard >= 0) focusCard(openStack, (currentCard + step + count) % count);
+  else if (openStack) focusCard(openStack, step > 0 ? 0 : count - 1);
+  else if (step > 0) focusOn((current + 1) % projects.length);
+  else focusOn((current - 1 + projects.length) % projects.length);
 });
 
 // ---------- Resize i pętla ----------
@@ -1646,7 +1779,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  auraUniforms.pixels.value = innerHeight * renderer.getPixelRatio();
+  if (openStack) currentCard >= 0 ? focusCard(openStack, currentCard) : showStack(openStack); // np. obrócony telefon
 });
 
 let lastTime = performance.now() / 1000;
@@ -1661,6 +1794,7 @@ renderer.setAnimationLoop(() => {
   updateCar(dt);
   updateSmoke(dt);
   updateSword(now);
+  updateCards(dt);
   glowTime.value = now;
   stars.rotation.y += dt * 0.001; // ledwo widoczny ruch gwiazd
 
