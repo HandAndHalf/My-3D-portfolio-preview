@@ -313,6 +313,8 @@ uiStyle.textContent = `
   }
   .model-panel h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; font-weight: 600; }
   .model-panel p { margin: 0; color: var(--ui-muted); }
+  /* Autor muzyki: wielkość jak podpis na pasku muzyki (15px x zoom 0.8 = 12px) */
+  .model-panel .music-by { color: var(--ui-muted); font-size: 15px; line-height: 1.3; letter-spacing: .03em; }
   /* Opis gry: kim byłem ma się rzucać w oczy */
   .model-panel .role {
     margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--ui-line);
@@ -341,6 +343,7 @@ uiStyle.textContent = `
   .music-panel.idle { opacity: calc(var(--visible) * .5); transition-duration: 1.5s; } /* nieużywany: o połowę słabszy */
   .music-panel:has(:focus-visible) { opacity: .95; }
   @media (hover: hover) { .music-panel:hover { opacity: .95; transition-duration: .3s; } }
+  .music-panel.away, .music-panel.away:has(:focus-visible) { opacity: 0; pointer-events: none; transition-duration: .4s; } /* schowany przy zdjęciach */
   .music-panel button {
     display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
     background: none; border: 0; color: inherit; cursor: pointer;
@@ -380,6 +383,7 @@ uiStyle.textContent = `
     .music-panel button, .music-panel input { height: 44px; }
     .music-panel button { width: 44px; }
     .model-panel { bottom: 60px; }
+    .model-panel .music-by { font-size: 12px; }
     .welcome-box { top: 128px; }
   }
 `;
@@ -1430,16 +1434,19 @@ scene.add(namePlane);
 // Klik w stosik rozkłada zdjęcia i przybliża kamerę, klik w zdjęcie pokazuje jego opis.
 // TUTAJ WPISUJE TEKSTY. Każda linijka jest nieobowiązkowa:
 //   role = kim byłem (duże, złote), role2 = druga rola, link = adres, który otwiera klik w role2,
-//   dates = lata, desc = dopisek na dole
+//   dates = lata, desc = dopisek na dole, music = plik z public/music, który gra cicho w zbliżeniu,
+//   musicBy = autor tej muzyki (mały podpis pod tytułem)
 const screenshots = [
   {
     file: 'cod6.jpg', title: 'Call of Duty: Black Ops 6',
+    music: 'game-cod6.mp3', musicBy: 'Jack Wall',
     role: 'QA Assistant Team Leader',
     dates: '2023 – 2024',
     desc: 'With post-release support afterwards',
   },
   {
     file: 'light.jpg', title: '007 First Light',
+    music: 'game-firstlight.mp3', musicBy: 'The Flight',
     role: 'Senior Game QA Tester',
     role2: 'Mission Owner of the final chapter',
     dates: '2025 – 2026',
@@ -1447,12 +1454,14 @@ const screenshots = [
   },
   {
     file: 'mw3.jpg', title: 'Call of Duty: Modern Warfare III',
+    music: 'game-mw3.mp3', musicBy: 'Walter Mair',
     role: 'QA Assistant Team Leader',
     dates: '2023',
     desc: 'With post-release support afterwards',
   },
   {
     file: 'lethal.jpg', title: 'Lethal Company',
+    music: 'game-lethal.mp3', musicBy: 'Zeekerss',
     role: 'Mod Creator',
     role2: 'Cruiser GT, my own published mod',
     link: 'https://thunderstore.io/c/lethal-company/p/MeOnly/Cruiser_GT/', // robi z role2 klikalny link
@@ -1706,12 +1715,14 @@ function focusCard(stack, i) {
   current = -1;
   currentCard = i;
   openStack = stack;
+  playGameMusic(stack.items[i].music);
   const spot = cardSpot(stack, i, new THREE.Vector3());
   const distance = fitDistance(stack.width, stack.height, 0.92, stack.closeUp);
   flyToCards(spot.x, spot.y - distance * 0.06, distance); // zdjęcie trochę wyżej, na dole miejsce na opis
-  const { title, role, role2, link, dates, desc } = stack.items[i];
+  const { title, role, role2, link, dates, desc, musicBy } = stack.items[i];
   panel.innerHTML = `
     <h2>${title}</h2>
+    ${musicBy ? `<div class="music-by">Music by ${musicBy}</div>` : ''}
     ${role ? `<div class="role">${role}</div>` : ''}
     ${role2 ? `<div class="role second">${link
       ? `<a href="${link}" target="_blank" rel="noopener">${role2}&nbsp;↗</a>` : role2}</div>` : ''}
@@ -1795,6 +1806,8 @@ renderer.setAnimationLoop(() => {
   updateSmoke(dt);
   updateSword(now);
   updateCards(dt);
+  updateGameMusic(dt);
+  updateMusicPanel();
   glowTime.value = now;
   stars.rotation.y += dt * 0.001; // ledwo widoczny ruch gwiazd
 
@@ -1816,7 +1829,9 @@ audio.loop = true;
 
 const MUSIC_LEVEL = 0.8; // głośność samej muzyki: 0.8 = 20% ciszej
 let volume = 0.25;       // głośność ogólna (suwak), wspólna dla muzyki i efektów
-audio.volume = volume * MUSIC_LEVEL;
+let duck = 1;            // 1 = Village Music normalnie, mniej = ściszona pod muzyką gry
+const applyMusicVolume = () => { audio.volume = volume * MUSIC_LEVEL * duck; };
+applyMusicVolume();
 
 const musicBox = document.createElement('div');
 musicBox.className = 'music-panel';
@@ -1903,6 +1918,14 @@ musicBtn.addEventListener('click', () => {
   }
 });
 
+// Przy zdjęciach gier i certyfikatach pasek muzyki znika, wraca przy widoku wyspy
+function updateMusicPanel() {
+  const away = !!openStack;
+  if (musicBox.inert === away) return;
+  musicBox.inert = away; // schowanego nie da się kliknąć ani wybrać klawiaturą
+  musicBox.classList.toggle('away', away);
+}
+
 // Pasek muzyki przygasa, gdy nikt go nie używa
 const MUSIC_IDLE_TIME = 5; // po ilu sekundach bez kursora
 let musicIdleTimer = 0;
@@ -1919,5 +1942,69 @@ musicBox.addEventListener('pointerleave', dimMusicLater);
 volSlider.addEventListener('input', () => {
   volume = parseFloat(volSlider.value);
   showVolume();
-  audio.volume = volume * MUSIC_LEVEL;
+  applyMusicVolume();
+});
+
+// ---------- Muzyka gier (gra cicho, gdy zdjęcie gry jest w zbliżeniu) ----------
+const GAME_MUSIC_LEVEL = 0.45; // głośność muzyki gry (Village Music ma normalnie 0.8)
+const MUSIC_DUCK = 0.12;       // ile zostaje z Village Music, gdy gra muzyka gry (0 = całkiem cicho)
+const GAME_MUSIC_FADE = 0.7;   // jak łagodnie wchodzi i schodzi (większe = wolniej)
+
+const gameTracks = {};   // plik -> { player, gain, level }, wczytywane dopiero po kliknięciu gry
+let gameMusic = null;    // plik, który ma teraz grać
+
+// Wołane prosto z kliknięcia, bo tylko wtedy przeglądarka pozwala włączyć dźwięk
+function playGameMusic(file) {
+  gameMusic = file || null;
+  if (!gameMusic) return;
+  initSound();
+  if (sfx.state !== 'running' && !document.hidden) sfx.resume();
+  let track = gameTracks[file];
+  if (!track) {
+    const player = new Audio(`/music/${file}`);
+    player.loop = true;
+    const gain = sfx.createGain();
+    gain.gain.value = 0;
+    sfx.createMediaElementSource(player).connect(gain).connect(sfx.destination);
+    track = gameTracks[file] = { player, gain, level: 0 };
+  }
+  if (track.player.paused) track.player.play().catch((err) => {
+    if (err.name !== 'AbortError') console.error('Nie udało się włączyć muzyki gry:', err);
+  });
+}
+
+const volumeLocked = audio.volume === 1; // iPhone nie pozwala stronie zmieniać głośności
+let villageWaits = false;
+
+function updateGameMusic(dt) {
+  if (currentCard < 0) gameMusic = null; // wyjście ze zbliżenia
+  const k = 1 - Math.exp(-dt / GAME_MUSIC_FADE);
+  let playing = false;
+  for (const [file, track] of Object.entries(gameTracks)) {
+    const on = file === gameMusic && !track.player.paused && track.player.readyState > 2;
+    if (on) playing = true;
+    track.level += ((on ? 1 : 0) - track.level) * k;
+    track.gain.gain.value = track.level * volume * GAME_MUSIC_LEVEL;
+    if (file !== gameMusic && track.level < 0.01 && !track.player.paused) {
+      track.player.pause();
+      track.player.currentTime = 0; // następnym razem od początku
+    }
+  }
+  if (volumeLocked) { // iPhone: zamiast ściszać, zatrzymujemy Village Music na ten czas
+    if (playing && !audio.paused) { audio.pause(); villageWaits = true; }
+    else if (!gameMusic && villageWaits) { villageWaits = false; audio.play().catch(() => showMusicState(false)); }
+    return;
+  }
+  const duckGoal = playing ? MUSIC_DUCK : 1;
+  if (Math.abs(duckGoal - duck) < 0.0005) return;
+  duck += (duckGoal - duck) * k;
+  applyMusicVolume();
+}
+
+// Karta w tle: muzyka gry czeka i wraca razem z kartą
+document.addEventListener('visibilitychange', () => {
+  const track = gameTracks[gameMusic];
+  if (!track) return;
+  if (document.hidden) track.player.pause();
+  else track.player.play().catch(() => {});
 });
