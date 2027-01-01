@@ -8,8 +8,8 @@ const projects = [
   { file: 'First few.glb',  title: 'My first low-poly models',  desc: 'These are my first models done from an Udemy course' },
   { file: 'FlameFinal.glb',  title: 'Real dungeon',  desc: 'After getting confident with the basics I jumped straight into creating a full dungeon scene with a sort of Excalibur in the middle' },
   { file: 'NewDino.glb',  title: 'Low poly dinosaur and simple scene',  desc: 'My first 3D scene with a low-poly dinosaur using a reference' },
-  { file: 'HP_Coffe_Grinder_WIP.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.', scale: 0.6, offsetX: 6 },
-  { file: 'Plejnglb.glb', title: 'Spitfire plane model', desc: "Using real picture as a texture reference for this low poly Spitfire.", scale: 0.65, offsetX: 7.5 },
+  { file: 'HP_Coffe_Grinder_WIP-web.glb',  title: 'High Polygon Coffee Grinder',  desc: 'WIP Peugeot coffee grinder.', scale: 0.6, offsetX: 6 },
+  { file: 'Plejnglb-web.glb', title: 'Spitfire plane model', desc: "Using real picture as a texture reference for this low poly Spitfire.", scale: 0.65, offsetX: 7.5 },
   { file: 'Golfik.glb', title: 'Turned my own car into a low poly one', desc: 'My first low poly model of a car', scale: 0.6, offsetX: 7, rotationY: -28 },
   { file: 'Miecz.glb', title: 'Excalibur', desc: 'Ready to have me by your side?', offsetZ: -15, offsetX: -35, scale: 0.6 },
 ];
@@ -75,7 +75,7 @@ farSky.add(sky, stars);
 scene.add(farSky);
 
 const skyLoader = new THREE.TextureLoader();
-const moonTexture = skyLoader.load('/textures/ksiezyc.png');
+const moonTexture = skyLoader.load('/textures/ksiezyc-web.png');
 moonTexture.colorSpace = THREE.SRGBColorSpace;
 const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTexture, fog: false, depthWrite: false }));
 moon.position.copy(MOON_DIR).multiplyScalar(620);
@@ -428,11 +428,12 @@ function hideWelcomeLater() {
 // ---------- Ładowanie modeli ----------
 const manager = new THREE.LoadingManager();
 manager.onProgress = (_, loaded, total) => {
-  loadingEl.textContent = `Ładowanie… ${loaded}/${total}`;
+  loadingEl.textContent = `Loading… ${loaded}/${total}`;
 };
 manager.onLoad = () => {
   loadingEl.style.opacity = 0;
   setTimeout(() => loadingEl.remove(), 600);
+  audio.preload = 'auto';
   dimMusicLater();
   hideWelcomeLater(); // odliczanie rusza dopiero, gdy strona się wczyta
 };
@@ -473,7 +474,7 @@ projects.forEach((p, i) => {
 });
 
 // ---------- Latający samolot (dekoracyjny, krąży nad wyspą) ----------
-const PLANE_FILE = 'Plejnglb.glb';
+const PLANE_FILE = 'Plejnglb-web.glb';
 const PLANE_SCALE = 8 * MODELS_SCALE;      // rozmiar latającego samolotu
 const ORBIT_RADIUS = 30 * MODELS_SCALE;    // promień okrążania
 const ORBIT_HEIGHT = 12 * MODELS_SCALE;    // wysokość lotu
@@ -1438,7 +1439,7 @@ scene.add(namePlane);
 //   musicBy = autor tej muzyki (mały podpis pod tytułem)
 const screenshots = [
   {
-    file: 'cod6.jpg', title: 'Call of Duty: Black Ops 6',
+    file: 'cod6-web.jpg', title: 'Call of Duty: Black Ops 6',
     music: 'game-cod6.mp3', musicBy: 'Jack Wall',
     role: 'QA Assistant Team Leader',
     dates: '2023 – 2024',
@@ -1824,7 +1825,9 @@ renderer.setAnimationLoop(() => {
 // ---------- Muzyka ----------
 const MUSIC_CREDIT = 'Music: Marcin Przybyłowicz';
 
-const audio = new Audio('/music/VillageMusic.mp3');
+const audio = new Audio();
+audio.preload = 'none'; // muzyka nie zabiera łącza modelom, pobiera się dopiero po wczytaniu strony
+audio.src = '/music/VillageMusic.mp3';
 audio.loop = true;
 
 const MUSIC_LEVEL = 0.8; // głośność samej muzyki: 0.8 = 20% ciszej
